@@ -49,6 +49,7 @@ frontend projects build their owned npm packages from the selected checkouts.
 For a native Next.js service, Codefly installs sibling packages from the local
 archives it builds so npm resolves their runtime dependencies and peers.
 The selected service and its packages build in a private directory. If installation fails, the service log identifies the package being prepared and reports recognized npm errors such as `ENOTFOUND` for a DNS failure.
+A frontend that verifies vendored archives in its default build may define an npm script named `build:local-sources` to verify the selected install and run its bundler. Codefly selects this script in the staged project. Ordinary npm builds keep their original scripts.
 For selected Go service builds, use the native runner. The Nix and Docker Go
 runners currently reject this mode.
 

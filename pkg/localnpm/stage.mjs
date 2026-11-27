@@ -231,6 +231,10 @@ function rewrite(data) {
 	}
 }
 rewrite(root);
+// A frontend can validate the selected installation in its own build, while
+// its ordinary build continues to enforce its published dependency contract.
+if (root.scripts?.["build:local-sources"])
+	root.scripts.build = "npm run build:local-sources";
 for (const name of existing.keys()) select(name);
 root.workspaces = [...new Set([...patterns, ...order.map((pkg) => pkg.dir)])];
 save(path.join(project, "package.json"), root);

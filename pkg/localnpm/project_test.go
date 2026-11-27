@@ -1,6 +1,7 @@
 package localnpm
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,6 +34,25 @@ func TestInstallSelectsWorkingTreeContentAndRefusesMissingPackages(t *testing.T)
 	require.Equal(t, "edited checkout\n", string(out))
 	write(projection, "package.json", `{"name":"consumer","dependencies":{"@obin-ai/missing":"*"}}`)
 	require.ErrorContains(t, Stage(t.Context(), projection, s), "expected one local source for @obin-ai/missing")
+}
+
+func TestStageSelectsOnlyAnOptedInFrontendBuild(t *testing.T) {
+	for _, tt := range []struct{ name, scripts, want string }{
+		{"default", `"build":"echo released"`, "echo released"},
+		{"selected", `"build":"echo released","build:local-sources":"echo selected"`, "npm run build:local-sources"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			manifest := filepath.Join(dir, "package.json")
+			require.NoError(t, os.WriteFile(manifest, []byte(`{"name":"frontend","scripts":{`+tt.scripts+`}}`), 0600))
+			require.NoError(t, Stage(t.Context(), dir, &localsource.Selection{Checkouts: []localsource.Checkout{}}))
+			data, err := os.ReadFile(manifest)
+			require.NoError(t, err)
+			var pkg struct{ Scripts map[string]string }
+			require.NoError(t, json.Unmarshal(data, &pkg))
+			require.Equal(t, tt.want, pkg.Scripts["build"])
+		})
+	}
 }
 
 func TestLocalPackageBuildUsesOwnerWorkspaceConfiguration(t *testing.T) {
