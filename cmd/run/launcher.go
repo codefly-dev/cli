@@ -492,16 +492,18 @@ func (cluster *launcher) frontendBundle(ctx context.Context, module *resources.M
 			digest, _, retainErr := composition.RetainCanonicalArchive(ctx, workspaceDir, root)
 			return digest, retainErr
 		},
-		Retained: func(digest string) bool {
-			info, statErr := os.Stat(filepath.Join(composition.ArtifactCacheDir(workspaceDir), strings.TrimPrefix(digest, "sha256:")))
-			return statErr == nil && info.Mode().IsRegular()
-		},
+		Retained: cluster.frontendRetained,
 	}
 	digest, err := build.Bundle(ctx, module)
 	if err != nil {
 		return nil, err
 	}
 	return &solutionhost.FrontendPayload{Artifact: gitops.FrontendArtifactName, Digest: solutionhost.PayloadDigest(digest), MediaType: composition.CanonicalArchiveMediaType}, nil
+}
+
+func (cluster *launcher) frontendRetained(digest string) bool {
+	info, err := os.Stat(filepath.Join(composition.ArtifactCacheDir(cluster.composed().Dir()), strings.TrimPrefix(digest, "sha256:")))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // internalToken is the value module-authority/INTERNAL_TOKEN aliases in a

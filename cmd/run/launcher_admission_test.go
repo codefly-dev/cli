@@ -21,6 +21,7 @@ import (
 
 	compositionv1 "github.com/codefly-dev/authority/libraries/authority-client/go/gen/host/composition/v1"
 	solutionhost "github.com/codefly-dev/authority/libraries/solutionhost/go"
+	"github.com/codefly-dev/cli/pkg/composition"
 	"github.com/codefly-dev/cli/pkg/gitops"
 	"github.com/codefly-dev/cli/pkg/orchestration"
 	"github.com/codefly-dev/cli/pkg/run/identity"
@@ -421,11 +422,21 @@ func TestRunnerFailureReplacesLauncherRoutes(t *testing.T) {
 		return ready
 	}
 	require.Eventually(t, latestReady, time.Second, time.Millisecond)
+	// A file-triggered restart stops the already-serving process and inits
+	// the same native runner before asking the host to admit its new start.
+	_, err = runner.Stop(t.Context())
+	require.NoError(t, err)
+	_, err = runner.Init(t.Context())
+	require.NoError(t, err)
+	_, err = runner.Start(t.Context())
+	require.NoError(t, err)
+	require.EqualValues(t, 2, peer.starts.Load())
+	require.Eventually(t, latestReady, time.Second, time.Millisecond)
 	runner.WithOutputEnv(t.TempDir())
 	_, err = runner.Start(t.Context())
 	require.Error(t, err, "request preparation fails after stopping the previous process")
-	require.EqualValues(t, 1, peer.starts.Load())
-	require.EqualValues(t, 1, peer.stops.Load())
+	require.EqualValues(t, 2, peer.starts.Load())
+	require.EqualValues(t, 2, peer.stops.Load())
 	require.Eventually(t, func() bool { return !latestReady() }, time.Second, time.Millisecond)
 	_, projected = cluster.vouch.Projected("alpha/api")
 	require.False(t, projected)
@@ -536,6 +547,42 @@ esac
 	ran, err := os.ReadFile(builds)
 	require.NoError(t, err)
 	require.Equal(t, 1, strings.Count(string(ran), "build"), "unchanged inputs reuse the retained bundle")
+
+	// Both modules have been admitted. A backend restart must keep serving
+	// alpha's already-delivered page until its next ready frontend delivery.
+	api, err := workspace.LoadService(t.Context(), &resources.ServiceWithModule{Module: "beta", Name: "api"})
+	require.NoError(t, err)
+	finish, err := admitRuntimeAttempt(t, cluster, api)
+	require.NoError(t, err)
+	finish(true)
+	require.Eventually(t, func() bool {
+		for _, snapshot := range peer.snapshots() {
+			if snapshot.Alias == "beta" && len(snapshot.Endpoints) > 0 {
+				return true
+			}
+		}
+		return false
+	}, time.Second, time.Millisecond)
+	require.NoError(t, os.WriteFile(filepath.Join(remote, "Page.tsx"), []byte("edited"), 0o600))
+	finish, err = admitRuntimeAttempt(t, cluster, api)
+	require.NoError(t, err)
+	finish(true)
+	ran, err = os.ReadFile(builds)
+	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(string(ran), "build"), "restarting beta should not build alpha's edited frontend")
+	require.NoError(t, cluster.deliver(t.Context(), "alpha"))
+	ran, err = os.ReadFile(builds)
+	require.NoError(t, err)
+	require.Equal(t, 2, strings.Count(string(ran), "build"), "alpha still publishes its own changes")
+	cache := composition.ArtifactCacheDir(cluster.composed().Dir())
+	require.NoError(t, os.Remove(filepath.Join(cache, strings.TrimPrefix(string(pages["alpha"].Digest), "sha256:"))))
+	finish, err = admitRuntimeAttempt(t, cluster, api)
+	require.NoError(t, err)
+	finish(true)
+	ran, err = os.ReadFile(builds)
+	require.NoError(t, err)
+	require.Equal(t, 3, strings.Count(string(ran), "build"), "a missing archive must be rebuilt before admission")
+	require.True(t, cluster.frontendRetained(string(pages["alpha"].Digest)))
 }
 
 // A page the host bundles is admitted with the module, as a remote page is:

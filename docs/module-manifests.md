@@ -1859,10 +1859,13 @@ load a native launcher.
 
 Declared membership is distinct from readiness. The pre-start manifest lists
 selected identity workloads but advertises only endpoints of successful starts.
-Ready services are filtered before address resolution. Cold authority admission
-can defer a frontend bundle; when this launcher already published a page, it
-supplies that payload during unrelated partial startup rather than removing it.
-Normal frontend publication requires the complete built payload.
+Ready services are filtered before address resolution. Initial admission builds
+the selected modules' remote pages. When a running backend restarts, admission
+reuses the payloads already delivered to this host if the page declarations
+still match and the archives remain in the artifact cache. A changed declaration
+or missing archive triggers normal frontend preparation. After the backend
+starts, its module publishes its current frontend content. An unrelated module
+can keep serving its previously admitted page throughout the restart.
 
 Each attempt waits for host readiness and Applied, within **10 minutes**. Over
 the composition interface, `Unavailable` (no answer at all among them),
