@@ -46,6 +46,7 @@ codefly agent build --all --dir "$CODEFLY_LOCAL_SOURCE_ROOT" --native-only --job
 
 A missing or stale selected agent produces a rebuild diagnostic. Generated
 frontend projects build their owned npm packages from the selected checkouts.
+Repeated admissions reuse a retained frontend bundle when its staged project and selected transitive package contents match. Editing or adding a source file in a sibling package invalidates that bundle on the next admission.
 For a native Next.js service, Codefly installs sibling packages from the local
 archives it builds so npm resolves their runtime dependencies and peers.
 The selected service and its packages build in a private directory. If installation fails, the service log identifies the package being prepared and reports recognized npm errors such as `ENOTFOUND` for a DNS failure.

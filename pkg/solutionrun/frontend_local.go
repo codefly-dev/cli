@@ -215,25 +215,35 @@ func (b LocalFrontend) Bundle(ctx context.Context, module *resources.Module) (st
 		return "", err
 	}
 	ctx = localsource.WithSelection(ctx, selected)
-	sources, err := selectFrontendSources(ctx, module, selected != nil)
-	if err != nil {
-		return "", err
-	}
-	inputs, lock, err := sources.digest(module, b.Docker)
-	if err != nil {
-		return "", err
-	}
 	recordPath := filepath.Join(b.StateDir, module.Name+".json")
 	guard, err := b.lock(ctx, module.Name)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = guard.Unlock() }()
+	sources, err := selectFrontendSources(ctx, module, selected != nil)
+	if err != nil {
+		return "", err
+	}
+	var inputs, lock, snapshot string
+	if selected != nil {
+		snapshot, err = os.MkdirTemp("", "codefly-local-npm-")
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = os.RemoveAll(snapshot) }()
+		inputs, err = sources.stageSelected(ctx, module, selected, snapshot, b.Docker)
+	} else {
+		inputs, lock, err = sources.digest(module, b.Docker)
+	}
+	if err != nil {
+		return "", err
+	}
 	var record localFrontendRecord
 	if data, readErr := os.ReadFile(recordPath); readErr == nil {
 		_ = json.Unmarshal(data, &record)
 	}
-	if selected == nil && record.Inputs == inputs && record.Bundle != "" && b.Retained(record.Bundle) {
+	if record.Inputs == inputs && record.Bundle != "" && b.Retained(record.Bundle) {
 		return record.Bundle, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, localFrontendBuildBound)
@@ -247,14 +257,12 @@ func (b LocalFrontend) Bundle(ctx context.Context, module *resources.Module) (st
 		defer func() { _ = os.RemoveAll(scratch) }()
 		root = filepath.Join(scratch, "bundle")
 		stage := func(ctx context.Context, _ *resources.Module, scratch string) (string, string, error) {
+			if snapshot != "" {
+				return snapshot, sources.component, nil
+			}
 			destination := filepath.Join(scratch, "source")
 			if syncErr := sources.sync(ctx, destination); syncErr != nil {
 				return "", "", syncErr
-			}
-			if selected != nil {
-				if stageErr := localnpm.Stage(ctx, filepath.Join(destination, filepath.FromSlash(sources.project)), selected); stageErr != nil {
-					return "", "", stageErr
-				}
 			}
 			return destination, sources.component, nil
 		}
@@ -262,17 +270,14 @@ func (b LocalFrontend) Bundle(ctx context.Context, module *resources.Module) (st
 			return "", err
 		}
 	} else {
-		staging := filepath.Join(b.stagingDir(module.Name), "source")
-		if selected != nil {
-			// A dirty dependency checkout can change without a new commit. Keep its
-			// install and build out of the retained published-source staging cache.
-			staging, err = os.MkdirTemp("", "codefly-local-npm-")
-			if err != nil {
-				return "", err
+		staging := snapshot
+		if staging == "" {
+			staging = filepath.Join(b.stagingDir(module.Name), "source")
+			if err = sources.sync(ctx, staging); err != nil {
+				return "", fmt.Errorf("stage the frontend sources of %s: %w", module.Name, err)
 			}
-			defer func() { _ = os.RemoveAll(staging) }()
 		}
-		if root, err = sources.buildNatively(ctx, module, staging, lock != record.Installed); err != nil {
+		if root, err = sources.buildNatively(ctx, module, staging, lock != record.Installed, selected != nil); err != nil {
 			return "", err
 		}
 		if selected == nil {
@@ -283,9 +288,7 @@ func (b LocalFrontend) Bundle(ctx context.Context, module *resources.Module) (st
 		return "", fmt.Errorf("retain the frontend bundle of %s: %w", module.Name, err)
 	}
 	record.Inputs = inputs
-	if selected != nil {
-		record.Inputs = ""
-	}
+
 	data, err := json.Marshal(record)
 	if err != nil {
 		return "", err
@@ -565,6 +568,34 @@ func (s *frontendSources) digest(module *resources.Module, docker bool) (string,
 	return hex.EncodeToString(sum.Sum(nil)), lock, nil
 }
 
+// stageSelected hashes exactly the private project and selected transitive package
+// bytes that the installer will consume, including newly created checkout files.
+// Keeping that snapshot through the build avoids re-reading a changing checkout
+// after deciding which bundle to retain.
+func (s *frontendSources) stageSelected(ctx context.Context, module *resources.Module, selected *localsource.Selection, root string, docker bool) (string, error) {
+	if err := s.sync(ctx, root); err != nil {
+		return "", err
+	}
+	if err := localnpm.Stage(ctx, filepath.Join(root, filepath.FromSlash(s.project)), selected); err != nil {
+		return "", err
+	}
+	staged := &frontendSources{root: root, project: s.project}
+	err := fs.WalkDir(os.DirFS(root), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() {
+			staged.files = append(staged.files, name)
+		}
+		return ctx.Err()
+	})
+	if err != nil {
+		return "", err
+	}
+	digest, _, err := staged.digest(module, docker)
+	return "local-npm:" + digest, err
+}
+
 // sync makes destination hold exactly the sources, under their root-relative
 // paths — writing each, removing every other file — except node_modules,
 // which a native build installs there and keeps between builds.
@@ -616,6 +647,9 @@ func (s *frontendSources) sync(ctx context.Context, destination string) error {
 		if err != nil {
 			return err
 		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("frontend source %s is not a regular file", relative)
+		}
 		data, err := source.ReadFile(name)
 		if err != nil {
 			return err
@@ -661,23 +695,13 @@ func installCommand(projectDir string) []string {
 // it wrote. The
 // component's own node_modules and files are never touched. A failure names the
 // command and carries the end of its output.
-func (s *frontendSources) buildNatively(ctx context.Context, module *resources.Module, staging string, install bool) (string, error) {
-	if err := s.sync(ctx, staging); err != nil {
-		return "", fmt.Errorf("stage the frontend sources of %s: %w", module.Name, err)
-	}
+func (s *frontendSources) buildNatively(ctx context.Context, module *resources.Module, staging string, install, selected bool) (string, error) {
 	projectDir := filepath.Join(staging, filepath.FromSlash(s.project))
 	if _, err := os.Stat(filepath.Join(projectDir, "node_modules")); err != nil {
 		install = true
 	}
 	steps := [][]string{{"npm", "run", "build"}}
-	selected, err := localsource.FromEnv(ctx)
-	if err != nil {
-		return "", err
-	}
-	if selected != nil {
-		if err = localnpm.Stage(ctx, projectDir, selected); err != nil {
-			return "", err
-		}
+	if selected {
 		steps = append([][]string{{"node", localnpm.Installer}}, steps...)
 	} else if install {
 		steps = append([][]string{installCommand(projectDir)}, steps...)
@@ -689,7 +713,7 @@ func (s *frontendSources) buildNatively(ctx context.Context, module *resources.M
 		command.Env = localnpm.BuildEnvironment(os.Environ())
 		var output bytes.Buffer
 		command.Stdout, command.Stderr = &output, &output
-		if err = command.Run(); err != nil {
+		if err := command.Run(); err != nil {
 			return "", fmt.Errorf("build the frontend of %s (%s in %s): %w\n%s", module.Name, strings.Join(step, " "), s.project, err, tail(output.String(), 40))
 		}
 	}
