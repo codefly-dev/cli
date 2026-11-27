@@ -35,12 +35,13 @@ Third-party dependencies still need to be cached or downloadable. Unset the
 two environment variables to return to the usual source resolution.
 
 Module and solution references retain their declared subfolder inside the
-selected checkout. Native agents use a separate binary cache. To populate it,
-start with the Go agent, then build the service agent your composition names:
+selected checkout. Native agents use a separate binary cache. From a collection
+with agent checkouts, populate it before starting a composition. The bulk
+builder discovers agent manifests in sibling checkouts and builds the native Go
+packager first. This includes agents used only by transitive service dependencies.
 
 ```sh
-codefly agent build --dir service-go --native-only
-codefly agent build --dir service-go-grpc --native-only
+codefly agent build --all --dir "$CODEFLY_LOCAL_SOURCE_ROOT" --native-only --jobs 1
 ```
 
 A missing or stale selected agent produces a rebuild diagnostic. Generated
