@@ -86,9 +86,10 @@ func TestStageServiceInstallsSourcePackagesWithTheirRuntimeDependencies(t *testi
 	repo := t.TempDir()
 	require.NoError(t, exec.Command("git", "init", repo).Run())
 	for name, files := range map[string]map[string]string{
-		"site/code": {"package.json": `{"name":"site","dependencies":{"@example/component":"file:obsolete.tgz"}}`},
+		"site/code": {".npmrc": "install-links=true\n", "package.json": `{"name":"site","dependencies":{"@example/component":"file:obsolete.tgz","@example/consumer":"1.0.0"}}`},
+		"consumer":  {"package.json": `{"name":"@example/consumer","version":"1.0.0","peerDependencies":{"@example/component":"1.0.0","@example/theme":"1.0.0"}}`},
 		"component": {
-			"package.json": `{"name":"@example/component","version":"1.0.0","dependencies":{"@example/theme":"1.0.0","example-third-party":"file:` + archive + `"}}`,
+			"package.json": `{"name":"@example/component","version":"1.0.0","peerDependencies":{"@example/theme":"1.0.0"},"dependencies":{"example-third-party":"file:` + archive + `"}}`,
 			"index.js":     `module.exports = require("@example/theme") + " and " + require("example-third-party")`,
 		},
 		"theme": {

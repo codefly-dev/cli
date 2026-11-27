@@ -213,12 +213,26 @@ try {
 	if (archives.size) {
 		const doc = read(project);
 		const externalWorkspaces = new Set(selected.filter(external).map((pkg) => pkg.dir));
+		const requiredPeers = new Set();
+		for (const pkg of selected) {
+			const manifest = read(packed.get(pkg.name));
+			for (const name of Object.keys(manifest.peerDependencies ?? {})) {
+				if (!manifest.peerDependenciesMeta?.[name]?.optional) requiredPeers.add(name);
+			}
+		}
 		doc.workspaces = doc.workspaces.filter((dir) => !externalWorkspaces.has(dir));
 		doc.overrides ??= {};
 		for (const [name, archive] of archives) {
 			const spec = "file:" + path.relative(project, archive);
 			for (const field of fields) {
 				if (Object.hasOwn(doc[field] ?? {}, name)) doc[field][name] = spec;
+			}
+			// When multiple packages share a peer, npm can resolve a relative
+			// archive override from the dependent instead of the project. Provide
+			// that peer from the root, where the staged archive actually lives.
+			if (requiredPeers.has(name) && !fields.some((field) => Object.hasOwn(doc[field] ?? {}, name))) {
+				doc.dependencies ??= {};
+				doc.dependencies[name] = spec;
 			}
 			const override = doc.overrides[name];
 			doc.overrides[name] =
