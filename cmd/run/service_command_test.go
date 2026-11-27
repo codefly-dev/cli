@@ -72,9 +72,21 @@ func TestServiceReadinessDeadlineNamesRequirement(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("readiness error = %v, want deadline exceeded", err)
 	}
+	if !errors.Is(err, errStackReadinessDeadline) || !strings.Contains(err.Error(), "stack readiness deadline reached after 40ms") {
+		t.Fatalf("readiness error %q does not identify the stack-wide timeout", err)
+	}
 	if !strings.Contains(err.Error(), "flow not ready") ||
 		!strings.Contains(err.Error(), string(orchestration.PredicateRequirements)) {
 		t.Fatalf("readiness error %q does not name the unmet requirement", err)
+	}
+}
+
+func TestServiceDeadlineKeepsAgentTimeout(t *testing.T) {
+	started := make(chan error, 1)
+	started <- context.DeadlineExceeded
+	err := waitForServiceReadiness(t.Context(), &orchestration.Flow{}, started, time.Minute, nil)
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errStackReadinessDeadline) {
+		t.Fatalf("agent timeout wrongly attributed to stack deadline: %v", err)
 	}
 }
 

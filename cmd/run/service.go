@@ -451,6 +451,11 @@ func (run *serviceRun) headless(ctx context.Context) error {
 		return <-startDone
 	})
 	if err != nil {
+		// A stack timeout cancels in-flight service operations. Any failure
+		// recorded during teardown cannot explain the original deadline.
+		if errors.Is(err, errStackReadinessDeadline) {
+			return err
+		}
 		// Attribute the failure to the service that actually failed (e.g. a
 		// dependency that couldn't start), not always to the origin.
 		if culprit, phase, ok := run.flow.FailedService(); ok && culprit != serviceName {
@@ -687,6 +692,8 @@ func shouldWaitForRun(loadOnly, initOnly bool) bool {
 	return !loadOnly && !initOnly
 }
 
+var errStackReadinessDeadline = errors.New("stack readiness deadline")
+
 // waitForServiceReadiness owns the command-level deadline. WaitReady owns the
 // diagnosis and retry policy, so headless and interactive runs cannot drift
 // into separate polling implementations again.
@@ -697,9 +704,13 @@ func waitForServiceReadiness(
 	timeout time.Duration,
 	afterCheck func(context.Context, *orchestration.ReadinessFailure),
 ) error {
-	readinessCtx, cancel := context.WithTimeout(ctx, timeout)
+	readinessCtx, cancel := context.WithTimeoutCause(ctx, timeout, errStackReadinessDeadline)
 	defer cancel()
-	return control.WaitReady(readinessCtx, flow, started, afterCheck)
+	err := control.WaitReady(readinessCtx, flow, started, afterCheck)
+	if errors.Is(context.Cause(readinessCtx), errStackReadinessDeadline) && errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w reached after %s: %w", errStackReadinessDeadline, timeout, err)
+	}
+	return err
 }
 
 // shouldIsolateInvocation decides whether this run takes a generated identity

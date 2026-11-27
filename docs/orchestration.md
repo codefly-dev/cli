@@ -1132,6 +1132,8 @@ not hold (`*ReadinessFailure`: service, endpoint, predicate, last error).
 it preserves the last complete diagnosis, retries with exponential backoff (150ms up
 to 5s), and stops on the caller's deadline. `codefly run service` and `codefly run
 solution` apply a five-minute deadline by default; `--readiness-timeout` changes it.
+When the service command reaches this deadline, it reports the stack timeout and the last
+pending readiness requirement. In-flight image builds and startup operations are canceled.
 `Flow.Ready(ctx)` remains the bool projection for one-shot status surfaces.
 
 A run is ready when every one of these holds:
