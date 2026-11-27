@@ -107,11 +107,16 @@ func ContainerRecoveryScopeFor(workspace *resources.Workspace, env *environments
 // is read back from a projection made and undone under the projection lock; an
 // accessor on dockerrun.ContainerRecoveryScope would replace the round trip.
 func ContainerRecoveryNamespaceOf(dir string) (string, error) {
+	_, namespace, err := containerRecoveryLabelsFor(dir, "")
+	return namespace, err
+}
+
+func containerRecoveryLabelsFor(dir, namingScope string) (string, string, error) {
 	workspace := &resources.Workspace{}
 	workspace.WithDir(dir)
-	scope, err := ContainerRecoveryScopeFor(workspace, &environments.Environment{})
+	scope, err := ContainerRecoveryScopeFor(workspace, &environments.Environment{NamingScope: namingScope})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	containerRecoveryProjection.Lock()
 	defer containerRecoveryProjection.Unlock()
@@ -124,13 +129,9 @@ func ContainerRecoveryNamespaceOf(dir string) (string, error) {
 		}
 	}()
 	if err = dockerrun.SetContainerRecoveryScope(scope); err != nil {
-		return "", err
+		return "", "", err
 	}
-	_, namespace, err := recoveryscope.Inherited()
-	if err != nil {
-		return "", fmt.Errorf("read the projected container recovery identity: %w", err)
-	}
-	return namespace, nil
+	return recoveryscope.Inherited()
 }
 
 // A CLI dependency bump says nothing about the separately compiled agent.

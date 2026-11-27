@@ -5307,6 +5307,10 @@ meaning changes require a separately versioned contract under the protobuf
 default unless another explicit exception is reviewed. This exception does not
 extend the registry or Docker receipt contracts. There is no MCP effect tool.
 
+### `codefly clear run-docker`
+
+After ending a run, use `codefly clear run-docker --naming-scope SCOPE` in its workspace to remove its scoped containers and unused Codefly bridges while retaining store data. An interrupted teardown can be retried. Agents label bridges with the workspace recovery namespace and exact naming scope. For older bridges, cleanup uses IDs still recorded on the run’s containers. A detached legacy bridge requires explicit recovery by ID.
+
 ### `codefly recover network`
 
 A failed or interrupted run can leave an unused Docker bridge after its containers

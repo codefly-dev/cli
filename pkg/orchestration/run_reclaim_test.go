@@ -66,10 +66,13 @@ func newExitedRun(t *testing.T, started time.Time) *exitedRun {
 	previousList, previousPreview, previousRecover := listRegisteredProcessGroups, previewProcessGroupRecovery, recoverProcessGroup
 	previousContainers, previousRemove, previousNetwork, previousLive := listOwnedContainers, removeRunContainer, removeRunNetwork, otherRunsLive
 	previousDisposable := removeDisposableRun
+	previousNetworks := reclaimDisposableNetworks
+	reclaimDisposableNetworks = func(context.Context, string, string) ([]string, error) { return nil, nil }
 	t.Cleanup(func() {
 		listRegisteredProcessGroups, previewProcessGroupRecovery, recoverProcessGroup = previousList, previousPreview, previousRecover
 		listOwnedContainers, removeRunContainer, removeRunNetwork, otherRunsLive = previousContainers, previousRemove, previousNetwork, previousLive
 		removeDisposableRun = previousDisposable
+		reclaimDisposableNetworks = previousNetworks
 	})
 	// Core's removal, standing on the engine above: it decides on the run it
 	// is handed, as core does, and removes every container of the scope with
@@ -235,6 +238,11 @@ func TestADisposableRunsExitRemovesItsContainersHoweverItEnded(t *testing.T) {
 			require.NotEmpty(t, scope)
 			nativeStateUnder(t, t.TempDir())
 
+			reclaimDisposableNetworks = func(_ context.Context, scope, namespace string) ([]string, error) {
+				require.Equal(t, "scope-1", scope)
+				require.Equal(t, "namespace-1", namespace)
+				return []string{"abandoned-network-id"}, nil
+			}
 			require.NoError(t, tc.end(run.flow))
 			reclaim, err := run.flow.ReclaimAfterRun(context.Background(), started, tc.failed)
 			require.NoError(t, err)
@@ -246,7 +254,7 @@ func TestADisposableRunsExitRemovesItsContainersHoweverItEnded(t *testing.T) {
 			require.Equal(t, []string{"gateway", "minio"}, reclaim.DisposableContainers)
 			require.Equal(t, []string{"runtime-cache/gateway", "runtime-cache/minio"}, reclaim.ContainerData)
 			require.Empty(t, run.present)
-			require.Equal(t, []string{"codefly-saas-object-storage-network"}, reclaim.Networks, "the network they leave empty goes with them")
+			require.ElementsMatch(t, []string{"abandoned-network-id", "codefly-saas-object-storage-network"}, reclaim.Networks, "the network they leave empty goes with them")
 		})
 	}
 }

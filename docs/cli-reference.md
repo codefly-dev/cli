@@ -1253,6 +1253,24 @@ Flags:
       --state stringArray              Remove this persistent run state directory, as --dry-run lists it (repeatable); clear then does only this
 ```
 
+Subcommands:
+
+- [`codefly clear run-docker`](#codefly-clear-run-docker)
+
+## `codefly clear run-docker`
+
+Permanently remove an ended run's containers and empty bridges, keeping store data
+
+```
+codefly clear run-docker [flags]
+```
+
+Flags:
+
+```
+      --naming-scope string   Exact naming scope of the ended run
+```
+
 ## `codefly companion`
 
 Build and publish companion images used by Codefly toolchains
