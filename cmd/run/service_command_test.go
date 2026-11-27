@@ -171,3 +171,19 @@ func TestSetupOnlyRunsDoNotWait(t *testing.T) {
 		})
 	}
 }
+
+func TestStartupHeartbeatDescribesTheWholePlan(t *testing.T) {
+	const origin = "annotations/annotations"
+	for _, test := range []struct {
+		services []string
+		want     string
+	}{
+		{[]string{origin}, "still starting annotations/annotations"},
+		{[]string{"wiki/web", "saas/frontend", origin}, "still starting the service run"},
+		{nil, "still starting the service run"},
+	} {
+		if got := startupHeartbeat(test.services); got != test.want {
+			t.Errorf("heartbeat for %v = %q, want %q", test.services, got, test.want)
+		}
+	}
+}

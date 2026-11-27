@@ -325,6 +325,15 @@ func startCLIServer(ctx context.Context, workspace *resources.Workspace, flowMan
 	return serverResult, nil
 }
 
+// The readiness wait covers the entire run. Only a single-service plan can
+// attribute that wait to a particular service.
+func startupHeartbeat(services []string) string {
+	if len(services) == 1 {
+		return "still starting " + services[0]
+	}
+	return "still starting the service run"
+}
+
 // headless drives the run with plain log output and no TUI, which works in
 // MCP, Claude Code, CI, Docker, pipes and scripts. It returns when the run is
 // stopped, when readiness is missed, or — with --load-only or --init-only —
@@ -360,6 +369,7 @@ func (run *serviceRun) headless(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("cannot initialize service %s: %w", serviceName, err)
 	}
+	heartbeat := startupHeartbeat(run.flow.OrderedServiceUniques())
 	go watchForExtensions(ctx, run.flow, extensionBaseline(ctx, run.workspace))
 	// Print each dependency's lifecycle (Loading→Init→Starting→Running,
 	// or Failed) using the same ">>" milestone form as the origin, so a
@@ -430,7 +440,7 @@ func (run *serviceRun) headless(ctx context.Context) error {
 	// hbCtx only scopes the heartbeat ticker. The flow itself stays under
 	// runCtx until the run is stopped, fails, or misses its readiness
 	// deadline.
-	err = common.WithHeartbeat(hbCtx, "still starting "+serviceName, func() error {
+	err = common.WithHeartbeat(hbCtx, heartbeat, func() error {
 		if !shouldWaitForRun(loadOnly, initOnly) {
 			return <-startDone
 		}
