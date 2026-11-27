@@ -178,6 +178,7 @@ type generateOptions struct {
 	canonicalOutput string
 	writeDir        string
 	updateManifest  bool
+	stagedModule    string
 }
 
 // generateContracts implements the command's core behaviour: load the
@@ -186,6 +187,15 @@ type generateOptions struct {
 // and assemble + write the catalog (and, when requested, the package
 // manifest's api-contracts).
 func generateContracts(ctx context.Context, workspace *resources.Workspace, module *resources.Module, opts generateOptions) (*composition.APIContractCatalog, error) {
+	if opts.updateManifest {
+		return publishContractTree(ctx, module, opts, func(staged generateOptions) (*composition.APIContractCatalog, error) {
+			return generateContractTree(ctx, workspace, module, staged)
+		})
+	}
+	return generateContractTree(ctx, workspace, module, opts)
+}
+
+func generateContractTree(ctx context.Context, workspace *resources.Workspace, module *resources.Module, opts generateOptions) (*composition.APIContractCatalog, error) {
 	endpoints, err := module.ExportedEndpointsForPackage(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w; add an interface: block to module.codefly.yaml to export API contracts", err)
@@ -371,10 +381,10 @@ func writeContractCatalog(ctx context.Context, module *resources.Module, contrac
 	}
 
 	if opts.updateManifest && manifest != nil {
-		if err := updateManifestFile(ctx, module, manifest, contractEndpoints); err != nil {
+		if err := updateManifestFile(ctx, module, opts.stagedModule, manifest, contractEndpoints); err != nil {
 			return nil, fmt.Errorf("cannot update %s: %w", composition.PackageManifestFileName, err)
 		}
-		if err := composition.ValidatePackageAPIContracts(module.Dir(), manifest, catalog); err != nil {
+		if err := composition.ValidatePackageAPIContracts(opts.stagedModule, manifest, catalog); err != nil {
 			return nil, err
 		}
 	}
@@ -414,7 +424,7 @@ func requireContractArtifactRoots(module *resources.Module, manifest *compositio
 func resolvePackageIdentity(module *resources.Module) (string, string, *composition.PackageManifest, error) {
 	manifest, err := composition.LoadPackageManifest(module.Dir())
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if _, statErr := os.Stat(filepath.Join(module.Dir(), composition.PackageManifestFileName)); errors.Is(statErr, os.ErrNotExist) {
 			cli.Warning("module %s has no %s; it is not packageable yet", module.Name, composition.PackageManifestFileName)
 			return "codefly/" + module.Name, "0.0.0", nil, nil
 		}
@@ -436,9 +446,6 @@ func endpointCarriesContract(api string) bool {
 func writeEndpointContract(ctx context.Context, module *resources.Module, service *resources.Service, endpoint *basev1.Endpoint, surface []composition.APIContractService, opts generateOptions) (*composition.APIContractEndpoint, error) {
 	physicalDir := filepath.Join(opts.writeDir, service.Name, endpoint.Name)
 	canonicalDir := filepath.Join(opts.canonicalOutput, service.Name, endpoint.Name)
-	if err := os.RemoveAll(physicalDir); err != nil {
-		return nil, fmt.Errorf("cannot clear %s: %w", physicalDir, err)
-	}
 	if err := os.MkdirAll(physicalDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -941,7 +948,7 @@ func runContractsCheck(ctx context.Context, workspace *resources.Workspace, modu
 // services[*].api-contracts for the services present in contractEndpoints,
 // preserving every other byte of the file (comments, key order, unrelated
 // content) via a yaml.Node round-trip instead of a struct re-marshal.
-func updateManifestFile(ctx context.Context, module *resources.Module, manifest *composition.PackageManifest, contractEndpoints []composition.APIContractEndpoint) error {
+func updateManifestFile(ctx context.Context, module *resources.Module, stagedModule string, manifest *composition.PackageManifest, contractEndpoints []composition.APIContractEndpoint) error {
 	entries := map[string][]composition.ProvidedAPIContract{}
 	for i := range contractEndpoints {
 		endpoint := &contractEndpoints[i]
@@ -966,7 +973,7 @@ func updateManifestFile(ctx context.Context, module *resources.Module, manifest 
 	if err != nil {
 		return err
 	}
-	if err := shared.WriteFileAtomic(ctx, file, updated, 0o644); err != nil {
+	if err := shared.WriteFileAtomic(ctx, filepath.Join(stagedModule, composition.PackageManifestFileName), updated, 0o644); err != nil {
 		return err
 	}
 	manifest.Services = mergeAPIContracts(manifest.Services, entries)

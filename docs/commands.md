@@ -4547,6 +4547,13 @@ authority's source is `ModuleAuthorityProcedures`; Connect's source is its full
 service registration catalog. The gateway route catalog alone omits internal
 procedures and is not a complete listener inventory.
 
+Generation builds and validates the endpoints, catalog, and package manifest in
+a private staging directory. A reader can open the existing descriptor while
+generation runs. Each replacement endpoint directory becomes visible in a single
+filesystem operation. Concurrent generators for a module publish in order, and
+a rejected generation leaves the previous export available. Files beside the
+generated endpoints stay in place.
+
 Run it before `module-package build`; the package carries the result. `--check`
 is the CI drift gate.
 

@@ -314,6 +314,13 @@ services:
 		t.Fatal(err)
 	}
 
+	previous := filepath.Join(moduleDir, "contracts", "api", "api", "http", "openapi.json")
+	if err := os.MkdirAll(filepath.Dir(previous), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(previous, []byte("previously published"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	t.Chdir(root)
 	resetContractsFlags(t)
 	_, err := captureStdout(t, func() error { return ContractsCmd.RunE(ContractsCmd, []string{"billing"}) })
@@ -331,6 +338,10 @@ services:
 	if got, readErr := os.ReadFile(manifestPath); readErr != nil || string(got) != manifest {
 		t.Errorf("manifest changed by a refused run (err=%v):\n%s", readErr, got)
 	}
+	if got, readErr := os.ReadFile(previous); readErr != nil || string(got) != "previously published" {
+		t.Fatalf("refused generation changed the live endpoint: %q, %v", got, readErr)
+	}
+
 }
 
 // The tests below scaffold a real go-grpc service and run buf inside the
