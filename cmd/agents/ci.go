@@ -744,7 +744,7 @@ func validateAgentSource(ctx context.Context, source *agentSourceInvocation) err
 }
 
 func agentCIChildEnvironment(codeflyHome string, additional ...string) []string {
-	return agentChildEnvironment(codeflyHome, "off", additional...)
+	return agentChildEnvironment(codeflyHome, goWorkOff, additional...)
 }
 
 // agentBuildChildEnvironment binds local builds to the exact workspace that
@@ -752,7 +752,7 @@ func agentCIChildEnvironment(codeflyHome string, additional ...string) []string 
 // it must not inherit an unrelated parent workspace from the operator shell.
 func agentBuildChildEnvironment(codeflyHome, goWorkFile string, additional ...string) []string {
 	if strings.TrimSpace(goWorkFile) == "" {
-		goWorkFile = "off"
+		goWorkFile = goWorkOff
 	}
 	return agentChildEnvironment(codeflyHome, goWorkFile, additional...)
 }

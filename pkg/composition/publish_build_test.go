@@ -230,7 +230,7 @@ func TestBuildPublicationCommandUsesPreparedAuthorityWithRealRegistry(t *testing
 		"publish-build", built.EvidenceFile, write("inputs.json", files), write("signers.json", map[string]map[string]string{"team/module": {"signer": "packager", "keyFile": signingKey}}),
 		"--expected-selection", built.SelectionIdentity, "--expected-build", built.Identity, "--repository", endpoint + "/team/app", "--output", options.Destination}
 	command := exec.CommandContext(t.Context(), "go", arguments...)
-	command.Env = append(os.Environ(), "GOWORK=off", "SSL_CERT_FILE="+certificate)
+	command.Env = append(os.Environ(), "SSL_CERT_FILE="+certificate)
 	// stdout carries the result and nothing else; narration is read separately
 	// so an interleaved line fails as itself instead of as invalid JSON.
 	var narration bytes.Buffer

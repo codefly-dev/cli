@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/codefly-dev/core/localsource"
+
 	"github.com/codefly-dev/core/discovery"
 	"github.com/codefly-dev/core/resources"
 	"golang.org/x/mod/modfile"
@@ -110,7 +112,17 @@ func prepare(ctx context.Context, absoluteSource string, plugin *resources.Agent
 	spec := map[string]any{"source-dir": "code"}
 	goWorkFile, goWorkSource, goWorkUnused := "", "", ""
 	if _, statErr := os.Stat(filepath.Join(absoluteSource, "go.mod")); statErr == nil {
-		if goWorkSource = goWorkspaceFile(absoluteSource); goWorkSource != "" {
+		selection, selectErr := localsource.FromEnv(ctx)
+		if selectErr != nil {
+			return nil, selectErr
+		}
+		if selection != nil {
+			goWorkFile, err = selection.GoWorkspace(ctx, absoluteSource)
+			if err != nil {
+				return nil, err
+			}
+			goWorkSource = goWorkFile
+		} else if goWorkSource = goWorkspaceFile(absoluteSource); goWorkSource != "" {
 			goWorkFile = filepath.Join(workspaceDir, "go.work")
 			if err = writeNormalizedGoWorkspace(goWorkSource, goWorkFile); err != nil {
 				return nil, fmt.Errorf("prepare Go workspace: %w", err)

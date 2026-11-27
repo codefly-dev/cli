@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/codefly-dev/core/localsource"
 	"github.com/codefly-dev/core/resources"
 )
 
@@ -93,6 +94,17 @@ func SelectModule(ctx context.Context, workspace *resources.Workspace, module st
 	}
 	if ref == nil {
 		return nil, fmt.Errorf("module %s is not composed in workspace %s", module, workspace.Name)
+	}
+	selection, err := localsource.FromEnv(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if selection != nil {
+		resolution, resolveErr := workspace.ResolveModule(localsource.WithSelection(ctx, selection), ref)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		return &SelectedModule{Dir: resolution.Dir, Mode: ResolutionModeLocal, DirectiveWorktree: resolution.Ref, RefSource: ref.Source, RefModule: ref.Module, RefVersion: ref.Version}, nil
 	}
 	state, err := loadMaterializationState(ctx, workspace)
 	if err != nil {

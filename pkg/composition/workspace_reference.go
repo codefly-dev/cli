@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/codefly-dev/core/localsource"
+
 	"github.com/codefly-dev/core/resources"
 )
 
@@ -30,6 +32,13 @@ func ResolveWorkspaceReference(ctx context.Context, ref *resources.WorkspaceRefe
 	}
 	if strings.TrimSpace(ref.Source) == "" || strings.TrimSpace(ref.Version) == "" {
 		return "", fmt.Errorf("workspace %q names no source and version to resolve", ref.Name)
+	}
+	selection, err := localsource.FromEnv(ctx)
+	if err != nil {
+		return "", err
+	}
+	if selection != nil {
+		return ref.SelectedDirectory(selection)
 	}
 	cacheRoot, err := pinnedModuleCacheRoot()
 	if err != nil {

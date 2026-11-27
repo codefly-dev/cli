@@ -16,11 +16,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/codefly-dev/core/localsource"
+
 	"github.com/blang/semver"
 	"github.com/codefly-dev/cli/cmd/common"
 	"github.com/codefly-dev/cli/pkg/cli"
 	"github.com/codefly-dev/cli/pkg/monorepo"
 	"github.com/codefly-dev/cli/pkg/sourceworkspace"
+	"github.com/codefly-dev/core/agents/manager"
 	builderv1 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v1"
 	"github.com/codefly-dev/core/resources"
 	"github.com/spf13/cobra"
@@ -447,16 +450,18 @@ func (l *agentLogger) flush() {
 
 // agentBuildResult is the outcome of compiling one agent.
 type agentBuildResult struct {
-	label         string // source dir base name, used before the manifest is parsed
-	dir           string
-	ag            agentYAML
-	native        time.Duration
-	linux         time.Duration
-	linuxFailed   bool
-	linuxSkipped  bool
-	nativePath    string
-	containerPath string
-	err           error
+	label             string // source dir base name, used before the manifest is parsed
+	dir               string
+	ag                agentYAML
+	native            time.Duration
+	linux             time.Duration
+	linuxFailed       bool
+	linuxSkipped      bool
+	nativeArtifact    string
+	containerArtifact string
+	nativePath        string
+	containerPath     string
+	err               error
 }
 
 // summary is the one-line success digest, e.g. "go:0.0.7 ✓ darwin 8.7s · linux 3.6s".
@@ -498,6 +503,8 @@ func moduleGraphLine(prepared *sourceworkspace.Prepared, dir string, standalone 
 	return "module graph: pinned (go.mod)"
 }
 
+const goWorkOff = "off"
+
 // compileAgent asks the selected source plugin to package native and Linux
 // artifacts. It never selects a language command and never runs audit; callers
 // apply release policy to the separate Builder.Audit response. The returned
@@ -538,6 +545,23 @@ func compileAgent(ctx context.Context, dir string, log *agentLogger, nativeOnly,
 		}
 	}
 
+	if standaloneModuleGraph {
+		selection, selectionErr := localsource.FromEnv(ctx)
+		if selectionErr != nil {
+			res.err = selectionErr
+			return res
+		}
+		if selection != nil {
+			res.err = fmt.Errorf("standalone release qualification requires disabling local source selection")
+			return res
+		}
+	}
+	buildAgent := ag.identity()
+	inputs, err := manager.LocalBuildInputs(ctx, buildAgent, dir)
+	if err != nil {
+		res.err = err
+		return res
+	}
 	nativePath, containerPath, err := agentBuildPaths(ctx, &ag)
 	if err != nil {
 		res.err = err
@@ -591,12 +615,12 @@ func compileAgent(ctx context.Context, dir string, log *agentLogger, nativeOnly,
 	command.Dir = source.prepared.Dir
 	goWorkFile := source.prepared.GoWorkFile
 	if standaloneModuleGraph {
-		goWorkFile = "off"
+		goWorkFile = goWorkOff
 	}
 	log.Info("  %s", moduleGraphLine(source.prepared, dir, standaloneModuleGraph))
 	command.Env = agentBuildChildEnvironment(source.home, goWorkFile, append([]string{childCIEnv, childNoColorEnv}, source.childAgentSource()...)...)
 	response := &builderv1.PackageResponse{}
-	if err := runAgentSourceJSON(command, "Builder.Package", response); err != nil {
+	if err = runAgentSourceJSON(command, "Builder.Package", response); err != nil {
 		res.err = err
 		return res
 	}
@@ -604,9 +628,19 @@ func compileAgent(ctx context.Context, dir string, log *agentLogger, nativeOnly,
 		res.err = fmt.Errorf("Builder.Package failed: %s", response.GetState().GetMessage())
 		return res
 	}
-	if err := installAgentPackageArtifacts(response.GetArtifacts(), res); err != nil {
+	if err = installAgentPackageArtifacts(response.GetArtifacts(), res); err != nil {
 		res.err = err
 		return res
+	}
+	if err = manager.RecordLocalBuild(ctx, buildAgent, dir, res.nativePath, res.nativeArtifact, inputs); err != nil {
+		res.err = err
+		return res
+	}
+	if res.containerPath != "" {
+		if err = manager.RecordLocalBuild(ctx, buildAgent, dir, res.containerPath, res.containerArtifact, inputs); err != nil {
+			res.err = err
+			return res
+		}
 	}
 	elapsed := time.Since(started).Round(100 * time.Millisecond)
 	res.native = elapsed
@@ -622,22 +656,21 @@ func compileAgent(ctx context.Context, dir string, log *agentLogger, nativeOnly,
 	return res
 }
 
-func agentBuildPaths(ctx context.Context, manifest *agentYAML) (string, string, error) {
+func (manifest *agentYAML) identity() *resources.Agent {
 	kind := resources.AgentKind(manifest.Kind)
 	if kind == "" {
 		kind = resources.ServiceAgent
 	}
-	agent := &resources.Agent{Kind: kind, Publisher: manifest.Publisher, Name: manifest.Name, Version: manifest.Version}
+	return &resources.Agent{Kind: kind, Publisher: manifest.Publisher, Name: manifest.Name, Version: manifest.Version}
+}
+func agentBuildPaths(ctx context.Context, manifest *agentYAML) (string, string, error) {
+	agent := manifest.identity()
 	native, err := agent.Path(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	registration, err := resources.AgentKindRegistrationFor(kind)
-	if err != nil {
-		return "", "", err
-	}
-	container := filepath.Join(resources.CodeflyHomeDir(), "containers", "agents", registration.InstallSubdirectory, manifest.Publisher, manifest.Name+"__"+manifest.Version)
-	return native, container, nil
+	container, err := agent.PathUnderBase(ctx, filepath.Join(resources.CodeflyHomeDir(), "containers"))
+	return native, container, err
 }
 
 // Self-hosting is an explicit declaration owned by the agent repository.
@@ -670,13 +703,20 @@ func prepareAgentPackager(ctx context.Context, root string, manifest *agentYAML,
 		return nil, "", err
 	}
 	privateHome := filepath.Join(temporary, "source-packager")
-	registration, err := resources.AgentKindRegistrationFor(agent.Kind)
+	inputs, err := manager.LocalBuildInputs(ctx, agent, root)
 	if err != nil {
 		return nil, "", err
 	}
-	seed := filepath.Join(privateHome, "agents", registration.InstallSubdirectory, agent.Publisher, agent.Name+"__"+agent.Version)
+	seed, err := agent.PathUnderBase(ctx, privateHome)
+	if err != nil {
+		return nil, "", err
+	}
+
 	if err = buildSourcePackager(ctx, source, seed, manifest.Source.Bootstrap); err != nil {
 		return nil, "", fmt.Errorf("bootstrap candidate source packager %s: %w", candidate.Source.Agent, err)
+	}
+	if err = manager.RecordLocalBuild(ctx, agent, root, seed, seed, inputs); err != nil {
+		return nil, "", err
 	}
 	prepared, err := sourceworkspace.PrepareWithAgent(ctx, source, agent)
 	return prepared, privateHome, err
@@ -765,7 +805,18 @@ func buildSourcePackager(ctx context.Context, sourceDir, destination string, boo
 	// #nosec G204 -- source.bootstrap explicitly authorizes a repository-owned build command.
 	command := exec.CommandContext(ctx, bootstrap[0], bootstrap[1:]...)
 	command.Dir = sourceDir
-	command.Env = agentBuildChildEnvironment(resources.CodeflyHomeDir(), "off",
+	goWork := goWorkOff
+	selection, err := localsource.FromEnv(ctx)
+	if err != nil {
+		return err
+	}
+	if selection != nil {
+		goWork, err = selection.GoWorkspace(ctx, sourceDir)
+		if err != nil {
+			return err
+		}
+	}
+	command.Env = agentBuildChildEnvironment(resources.CodeflyHomeDir(), goWork,
 		"CODEFLY_AGENT_OUTPUT="+temporaryPath,
 		"CODEFLY_AGENT_OS="+runtime.GOOS, "CODEFLY_AGENT_ARCH="+runtime.GOARCH)
 	output, err := command.CombinedOutput()
@@ -812,6 +863,7 @@ func installAgentPackageArtifacts(artifacts []*builderv1.PackageArtifact, result
 		if target == runtime.GOOS+"/"+runtime.GOARCH {
 			if artifact.GetKind() == builderv1.PackageArtifact_EXECUTABLE {
 				destinations = append(destinations, result.nativePath)
+				result.nativeArtifact = artifact.GetPath()
 				installedNative = true
 			} else if artifact.GetKind() == builderv1.PackageArtifact_SBOM {
 				destinations = append(destinations, result.nativePath+".cdx.json")
@@ -820,6 +872,7 @@ func installAgentPackageArtifacts(artifacts []*builderv1.PackageArtifact, result
 		if result.containerPath != "" && target == containerPlatform {
 			if artifact.GetKind() == builderv1.PackageArtifact_EXECUTABLE {
 				destinations = append(destinations, result.containerPath)
+				result.containerArtifact = artifact.GetPath()
 				installedLinux = true
 			} else if artifact.GetKind() == builderv1.PackageArtifact_SBOM {
 				destinations = append(destinations, result.containerPath+".cdx.json")

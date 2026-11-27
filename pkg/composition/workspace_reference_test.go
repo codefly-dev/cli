@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/codefly-dev/cli/pkg/modulecache"
+	"github.com/codefly-dev/core/localsource"
 	"github.com/codefly-dev/core/resources"
 	"github.com/stretchr/testify/require"
 )
@@ -67,4 +68,26 @@ func TestUnresolvedWorkspaceImportRequiresHostResolution(t *testing.T) {
 	product := importingWorkspace(t)
 	_, err := resources.LoadWorkspaceFromDir(context.Background(), product)
 	require.ErrorContains(t, err, `workspace "platform-base" at northwind/platform-base@`+importedPlatformCommit+" requires host resolution")
+}
+
+func TestSelectedWorkspaceImportsBranchBeforePopulatedReleaseCache(t *testing.T) {
+	product := importingWorkspace(t)
+	selected := t.TempDir()
+	module := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(selected, "workspace.codefly.yaml"), []byte("name: platform-base\nlayout: modules\nmodules:\n    - name: selected-module\n      source: northwind/producer\n      module: nested\n      version: 0.1.0\n"), 0600))
+	require.NoError(t, os.Mkdir(filepath.Join(module, "nested"), 0700))
+	sel := &localsource.Selection{Root: t.TempDir(), Branch: "test", Checkouts: []localsource.Checkout{{Repository: "northwind/platform-base", Path: selected}, {Repository: "northwind/producer", Path: module}}}
+	ctx := localsource.WithSelection(t.Context(), sel)
+	w, err := resources.LoadWorkspaceFromDir(ctx, product)
+	require.NoError(t, err)
+	require.Contains(t, w.ModulesNames(), "selected-module")
+	require.NotContains(t, w.ModulesNames(), "platform")
+	require.NoError(t, EnsurePinnedModules(ctx, w))
+	selection, err := SelectModule(ctx, w, "selected-module")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(module, "nested"), selection.Dir)
+	require.Equal(t, ResolutionModeLocal, selection.Mode)
+	require.False(t, selection.Verified)
+	_, err = os.Stat(filepath.Join(product, resources.LocalOverlayConfigurationName))
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

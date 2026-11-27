@@ -24,12 +24,18 @@ codefly deploy service api              # 7. Deploy to environment
 
 | Flag | Description |
 |------|-------------|
+| `--source-branch <branch>` | Use sibling checkouts on this branch for local development |
+| `--source-root <path>` | Set the directory containing the checkouts |
 | `--debug`, `-d` | Enable debug log output |
 | `--trace` | Enable trace log output (very verbose) |
 | `--focus` | Enable focus log mode |
 | `--track <name>` | Enable action tracker (advanced usage) |
 
 ---
+
+## Local source selection
+
+Run `codefly --source-branch feature/revenge local-sources --json` from a collection to inspect the revisions and uncommitted changes that Codefly will build. Use `local-sources exec --dir <project> -- go build .` with the same branch to compile a Go project against its local dependencies. The [development loop](development-loop.md#build-across-sibling-feature-branches) covers selecting the branch once per shell and building service agents.
 
 ## Help and contextual explanations
 

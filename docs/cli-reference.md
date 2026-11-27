@@ -30,6 +30,8 @@ Flags:
       --focus[=true|false]          Enable focus log mode
       --local-agents[=true|false]   Resolve agent versions from ~/.codefly/agents/ only (skip GitHub). Equivalent to setting CODEFLY_AGENT_SOURCE=local. Use when working on local agent builds or offline.
       --plugin-path string          Override the codefly home directory (default: ~/.codefly). Plugins, containers and logs resolve from <plugin-path>/agents, <plugin-path>/containers, <plugin-path>/logs. Equivalent to setting CODEFLY_HOME.
+      --source-branch string        Select local sibling checkouts on this branch for development
+      --source-root string          Parent directory of local Git checkouts (defaults to the current collection with --source-branch)
       --timestamps[=true|false]     Prefix log output with a wall-clock timestamp (HH:MM:SS); use --timestamps=false to hide it (default true)
       --trace[=true|false]          Enable trace mode
       --track string                Tracker of actions -- advanced usage
@@ -65,6 +67,7 @@ Subcommands:
 - [`codefly install`](#codefly-install)
 - [`codefly lint`](#codefly-lint)
 - [`codefly list`](#codefly-list)
+- [`codefly local-sources`](#codefly-local-sources)
 - [`codefly login`](#codefly-login)
 - [`codefly logs`](#codefly-logs)
 - [`codefly mcp`](#codefly-mcp)
@@ -3837,6 +3840,46 @@ Flags:
 ```
       --json[=true|false]   Emit machine-readable JSON
       --module string       Module to list runnables from
+```
+
+## `codefly local-sources`
+
+Inspect the sibling checkouts selected for local development
+
+```
+List the local checkouts Codefly will use. Each entry shows its repository, path, branch, commit, and whether it has uncommitted changes.
+```
+
+```
+codefly local-sources [flags]
+```
+
+Flags:
+
+```
+      --json[=true|false]   Print the branch, checkout paths, base commits and dirty flags as JSON
+```
+
+Subcommands:
+
+- [`codefly local-sources exec`](#codefly-local-sources-exec)
+
+## `codefly local-sources exec`
+
+Run a native Go command against selected local source modules
+
+```
+Run Go in the selected project using its reachable local modules. Separate the Go command from Codefly flags with --.
+```
+
+```
+codefly local-sources exec -- go <arguments...>
+```
+
+Flags:
+
+```
+      --dir string   Go source directory to build or run (default ".")
 ```
 
 ## `codefly login`

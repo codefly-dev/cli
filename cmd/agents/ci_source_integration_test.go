@@ -15,17 +15,7 @@ import (
 )
 
 func TestAgentCIKeepsOnePrivateSourceSelection(t *testing.T) {
-	binDir := t.TempDir()
-	cli := filepath.Join(binDir, "codefly")
-	peer := filepath.Join(binDir, "peer")
-	for output, source := range map[string]string{cli: "../codefly", peer: "../../pkg/sourceworkspace/testdata/agent"} {
-		command := exec.CommandContext(t.Context(), "go", "build", "-o", output, source)
-		command.Env = append(os.Environ(), "GOWORK=off")
-		data, err := command.CombinedOutput()
-		require.NoError(t, err, "%s", data)
-	}
-	peerBytes, err := os.ReadFile(peer)
-	require.NoError(t, err)
+	cli, peer, peerBytes := buildAgentCIFixtures(t)
 	for _, selection := range []string{"implicit", "older", "latest", "self"} {
 		t.Run(selection, func(t *testing.T) {
 			root, home := t.TempDir(), t.TempDir()
@@ -98,7 +88,8 @@ func TestAgentCIKeepsOnePrivateSourceSelection(t *testing.T) {
 }
 
 // buildAgentCIFixtures builds the CLI under test and the recording source agent
-// that stands in for a real packager.
+// that stands in for a real packager. Build both from the same module graph
+// as the test binary. The actual CI invocation below isolates the candidate.
 func buildAgentCIFixtures(t *testing.T) (string, string, []byte) {
 	t.Helper()
 	binDir := t.TempDir()
@@ -106,7 +97,6 @@ func buildAgentCIFixtures(t *testing.T) (string, string, []byte) {
 	peer := filepath.Join(binDir, "peer")
 	for output, source := range map[string]string{cli: "../codefly", peer: "../../pkg/sourceworkspace/testdata/agent"} {
 		command := exec.CommandContext(t.Context(), "go", "build", "-o", output, source)
-		command.Env = append(os.Environ(), "GOWORK=off")
 		data, err := command.CombinedOutput()
 		require.NoError(t, err, "%s", data)
 	}

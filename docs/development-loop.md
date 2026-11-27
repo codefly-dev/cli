@@ -10,6 +10,44 @@ loop that changes the CLI itself, see [development.md](development.md).
 
 ---
 
+## Build across sibling feature branches
+
+From the directory containing the repository checkouts, select the branch once
+for the shell. A Lazybox collection already has this layout.
+
+```sh
+export CODEFLY_LOCAL_SOURCE_ROOT="$PWD"
+export CODEFLY_LOCAL_SOURCE_BRANCH=feature/revenge
+codefly local-sources --json
+codefly local-sources exec --dir module-directory/tools/assistant -- go build -o /tmp/directory-assistant .
+```
+
+The inventory gives each repository's origin, path, branch, HEAD commit and
+dirty flag. For a CLI built with `go build`, `codefly version --json` also reports the revision embedded in the binary and `modified: true` for a dirty build when Go recorded VCS metadata. Local edits are build inputs. The commit alone identifies the
+source only for a clean checkout. For a single command, use
+`codefly --source-root PATH --source-branch feature/revenge …`.
+From the collection or a member checkout, Codefly can infer the root.
+
+The native Go build uses a generated Go workspace for reachable owned
+dependencies. The selected branch can therefore supply unpublished Robin
+code to Directory without changing Directory's tracked dependency pins.
+Third-party dependencies still need to be cached or downloadable. Unset the
+two environment variables to return to the usual source resolution.
+
+Module and solution references retain their declared subfolder inside the
+selected checkout. Native agents use a separate binary cache. To populate it,
+start with the Go agent, then build the service agent your composition names:
+
+```sh
+codefly agent build --dir service-go --native-only
+codefly agent build --dir service-go-grpc --native-only
+```
+
+A missing or stale selected agent produces a rebuild diagnostic. Generated
+frontend projects build their owned npm packages from the selected checkouts.
+For selected Go service builds, use the native runner. The Nix and Docker Go
+runners currently reject this mode.
+
 ## The cycle
 
 ```

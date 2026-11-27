@@ -158,7 +158,6 @@ func TestStageBuildCommandRunsRealSelectedBuilder(t *testing.T) {
 		"--workspace", registry.workspace, "--product", session.Root, "--identity-key", keyPath,
 		"--render-requests", paths["render"], "--build-requests", paths["build"],
 		"stage-build", "--output-parent", options.OutputParent, "--sandbox", "none", "--without-principal")
-	command.Env = append(os.Environ(), "GOWORK=off")
 	var narration bytes.Buffer
 	command.Stderr = &narration
 	data, err := command.Output()

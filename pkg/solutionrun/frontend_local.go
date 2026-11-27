@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codefly-dev/cli/pkg/localnpm"
+	"github.com/codefly-dev/core/localsource"
 	"github.com/codefly-dev/core/resources"
 	"github.com/gofrs/flock"
 )
@@ -208,7 +210,12 @@ func (b LocalFrontend) prune(ctx context.Context, keep string) error {
 // Bundle answers the digest of the module's frontend bundle as its sources are
 // now, building it only when no bundle is retained for these sources.
 func (b LocalFrontend) Bundle(ctx context.Context, module *resources.Module) (string, error) {
-	sources, err := selectFrontendSources(ctx, module)
+	selected, err := localsource.FromEnv(ctx)
+	if err != nil {
+		return "", err
+	}
+	ctx = localsource.WithSelection(ctx, selected)
+	sources, err := selectFrontendSources(ctx, module, selected != nil)
 	if err != nil {
 		return "", err
 	}
@@ -226,7 +233,7 @@ func (b LocalFrontend) Bundle(ctx context.Context, module *resources.Module) (st
 	if data, readErr := os.ReadFile(recordPath); readErr == nil {
 		_ = json.Unmarshal(data, &record)
 	}
-	if record.Inputs == inputs && record.Bundle != "" && b.Retained(record.Bundle) {
+	if selected == nil && record.Inputs == inputs && record.Bundle != "" && b.Retained(record.Bundle) {
 		return record.Bundle, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, localFrontendBuildBound)
@@ -241,22 +248,44 @@ func (b LocalFrontend) Bundle(ctx context.Context, module *resources.Module) (st
 		root = filepath.Join(scratch, "bundle")
 		stage := func(ctx context.Context, _ *resources.Module, scratch string) (string, string, error) {
 			destination := filepath.Join(scratch, "source")
-			return destination, sources.component, sources.sync(ctx, destination)
+			if syncErr := sources.sync(ctx, destination); syncErr != nil {
+				return "", "", syncErr
+			}
+			if selected != nil {
+				if stageErr := localnpm.Stage(ctx, filepath.Join(destination, filepath.FromSlash(sources.project)), selected); stageErr != nil {
+					return "", "", stageErr
+				}
+			}
+			return destination, sources.component, nil
 		}
-		if err = buildFrontendBundle(ctx, module, root, stage); err != nil {
+		if err = buildFrontendBundleMode(ctx, module, root, stage, selected != nil); err != nil {
 			return "", err
 		}
 	} else {
 		staging := filepath.Join(b.stagingDir(module.Name), "source")
+		if selected != nil {
+			// A dirty dependency checkout can change without a new commit. Keep its
+			// install and build out of the retained published-source staging cache.
+			staging, err = os.MkdirTemp("", "codefly-local-npm-")
+			if err != nil {
+				return "", err
+			}
+			defer func() { _ = os.RemoveAll(staging) }()
+		}
 		if root, err = sources.buildNatively(ctx, module, staging, lock != record.Installed); err != nil {
 			return "", err
 		}
-		record.Installed = lock
+		if selected == nil {
+			record.Installed = lock
+		}
 	}
 	if record.Bundle, err = b.Retain(ctx, root); err != nil {
 		return "", fmt.Errorf("retain the frontend bundle of %s: %w", module.Name, err)
 	}
 	record.Inputs = inputs
+	if selected != nil {
+		record.Inputs = ""
+	}
 	data, err := json.Marshal(record)
 	if err != nil {
 		return "", err
@@ -296,7 +325,7 @@ type frontendSources struct {
 	tarballs map[string]bool
 }
 
-func selectFrontendSources(ctx context.Context, module *resources.Module) (*frontendSources, error) {
+func selectFrontendSources(ctx context.Context, module *resources.Module, localSources bool) (*frontendSources, error) {
 	project, err := FrontendProject(module)
 	if err != nil {
 		return nil, err
@@ -328,7 +357,7 @@ func selectFrontendSources(ctx context.Context, module *resources.Module) (*fron
 		}
 	}
 	named := map[string]bool{}
-	packages, tarballs, err := localPackages(root, projectDir)
+	packages, tarballs, err := localPackages(root, projectDir, localSources)
 	if err != nil {
 		return nil, fmt.Errorf("the frontend of %s: %w", module.Name, err)
 	}
@@ -380,7 +409,7 @@ func selectFrontendSources(ctx context.Context, module *resources.Module) (*fron
 // at its path relative to the package that names it, so the staged copy keeps
 // that path. A local dependency that names nothing is refused by name, as npm
 // would refuse it.
-func localPackages(root, project string) ([]string, []string, error) {
+func localPackages(root, project string, localSources bool) ([]string, []string, error) {
 	var packages, tarballs []string
 	seen := map[string]bool{}
 	inside := func(target string) error {
@@ -420,6 +449,11 @@ func localPackages(root, project string) ([]string, []string, error) {
 				}
 				info, statErr := os.Stat(target)
 				switch {
+				case localSources && errors.Is(statErr, fs.ErrNotExist):
+					// Local npm selection resolves owned packages from their
+					// checkout, even if a published archive is absent. An
+					// absent third-party file still fails npm's install.
+					continue
 				case statErr != nil:
 					return fmt.Errorf("%s depends on %s at %q, which names nothing readable: %w", filepath.Join(dir, "package.json"), name, spec, statErr)
 				case info.IsDir():
@@ -636,17 +670,26 @@ func (s *frontendSources) buildNatively(ctx context.Context, module *resources.M
 		install = true
 	}
 	steps := [][]string{{"npm", "run", "build"}}
-	if install {
+	selected, err := localsource.FromEnv(ctx)
+	if err != nil {
+		return "", err
+	}
+	if selected != nil {
+		if err = localnpm.Stage(ctx, projectDir, selected); err != nil {
+			return "", err
+		}
+		steps = append([][]string{{"node", localnpm.Installer}}, steps...)
+	} else if install {
 		steps = append([][]string{installCommand(projectDir)}, steps...)
 	}
 	for _, step := range steps {
 		//nolint:gosec // G204: fixed npm executable and arguments, no shell.
 		command := exec.CommandContext(ctx, step[0], step[1:]...)
 		command.Dir = projectDir
-		command.Env = nativeBuildEnvironment(os.Environ())
+		command.Env = localnpm.BuildEnvironment(os.Environ())
 		var output bytes.Buffer
 		command.Stdout, command.Stderr = &output, &output
-		if err := command.Run(); err != nil {
+		if err = command.Run(); err != nil {
 			return "", fmt.Errorf("build the frontend of %s (%s in %s): %w\n%s", module.Name, strings.Join(step, " "), s.project, err, tail(output.String(), 40))
 		}
 	}
@@ -659,35 +702,6 @@ func (s *frontendSources) buildNatively(ctx context.Context, module *resources.M
 		return "", fmt.Errorf("the frontend build of %s wrote no regular %s at the root of %s", module.Name, FrontendBundleManifest, FrontendBundleDir)
 	}
 	return root, nil
-}
-
-// nativeBuildEnvironment is what a native frontend build sees of this process:
-// what finds and runs npm and reaches its registry, and nothing a bundler
-// would bake into the remote (an ASSET_PREFIX left in the shell), as the
-// containerized build sees nothing at all.
-func nativeBuildEnvironment(environ []string) []string {
-	var kept []string
-	for _, entry := range environ {
-		name, _, _ := strings.Cut(entry, "=")
-		switch {
-		case name == "PATH", name == "HOME", name == "USER", name == "LOGNAME", name == "TMPDIR", name == "LANG", name == "LC_ALL",
-			name == "NODE_EXTRA_CA_CERTS", name == "SSL_CERT_FILE",
-			// The registry credential. A solution's page depends on the
-			// @codefly-dev kits, which are published to GitHub Packages, so
-			// the .npmrc beside it reads ${NODE_AUTH_TOKEN} — and an
-			// allow-list that drops it makes that file impossible to satisfy:
-			// the install fails "401 Unauthorized ... unauthenticated" no
-			// matter what the operator exports, with nothing saying the CLI
-			// removed it. It is the one secret an npm install is supposed to
-			// carry, and npm_config_* above can already carry the same
-			// credential by another spelling.
-			name == "NODE_AUTH_TOKEN",
-			strings.EqualFold(name, "HTTP_PROXY"), strings.EqualFold(name, "HTTPS_PROXY"), strings.EqualFold(name, "NO_PROXY"),
-			strings.HasPrefix(strings.ToLower(name), "npm_config_"):
-			kept = append(kept, entry)
-		}
-	}
-	return kept
 }
 
 // rootRelative is full's slash-separated path under root.

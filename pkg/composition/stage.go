@@ -46,6 +46,9 @@ type StagedRender struct {
 // StageRender invokes selected executors, requires registered-group shutdown,
 // and verifies output bytes. It never applies, publishes or grants deployment approval.
 func (session *SelectionSession) StageRender(ctx context.Context, files *DeploymentFiles, options *StageOptions) (*StagedRender, error) {
+	if err := requirePublishedSources(ctx, "deployment staging"); err != nil {
+		return nil, err
+	}
 	if options == nil {
 		return nil, errors.New("explicit staging options are required")
 	}

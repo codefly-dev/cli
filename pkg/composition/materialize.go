@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/codefly-dev/core/localsource"
+
 	"github.com/codefly-dev/cli/pkg/modulecache"
 
 	"github.com/Masterminds/semver"
@@ -79,6 +81,19 @@ func EnsureOverlayIgnored(dir string) error {
 // dropped from the overlay and materialization fails closed, naming the
 // requested version and the one that path resolved to.
 func MaterializePinnedModules(ctx context.Context, workspace *resources.Workspace) error {
+	selection, err := localsource.FromEnv(ctx)
+	if err != nil {
+		return err
+	}
+	if selection != nil {
+		ctx = localsource.WithSelection(ctx, selection)
+		for _, ref := range workspace.Modules {
+			if _, err := workspace.ResolveModule(ctx, ref); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	writeDir := workspace.Dir()
 	if dir := NearestOverlayDir(workspace.Dir()); dir != "" {
 		writeDir = dir
@@ -320,6 +335,13 @@ func previousMaterializationLabel(receipt *ResolutionReceipt, path string) strin
 // codefly.local.yaml on some failing runs, by design: leaving the stale pointer
 // behind is what would let a failed upgrade keep silently shipping the old one.
 func EnsurePinnedModules(ctx context.Context, workspace *resources.Workspace) error {
+	selection, err := localsource.FromEnv(ctx)
+	if err != nil {
+		return err
+	}
+	if selection != nil {
+		return MaterializePinnedModules(localsource.WithSelection(ctx, selection), workspace)
+	}
 	answered, err := pinnedRequestsAnswered(ctx, workspace)
 	if err != nil {
 		return err
