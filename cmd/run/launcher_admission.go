@@ -106,29 +106,29 @@ func (cluster *launcher) admitSelected(ctx context.Context) error {
 	for n, module := range names {
 		loaded, err := cluster.composed().LoadModuleFromName(ctx, module)
 		if err != nil {
-			return err
+			return fmt.Errorf("load module %s for admission: %w", module, err)
 		}
 		if bundles[n], err = cluster.frontendBundle(ctx, loaded); err != nil {
-			return err
+			return fmt.Errorf("prepare frontend for module %s: %w", module, err)
 		}
 		loadedModules[n] = loaded
 	}
 	if err := cluster.acquireDelivery(ctx); err != nil {
-		return err
+		return fmt.Errorf("wait for manifest delivery lock: %w", err)
 	}
 	defer cluster.delivery.Release(1)
 	if err := cluster.checkRoutingSnapshot(ctx); err != nil {
-		return err
+		return fmt.Errorf("verify admission routing snapshot: %w", err)
 	}
 	deliverer, gatewayURL, err := cluster.newDeliverer(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("resolve admission host: %w", err)
 	}
 	manifests := make([]*solutionhost.ModuleManifest, 0, len(names))
 	for n, module := range names {
 		manifest, err := cluster.renderDelivery(ctx, deliverer, loadedModules[n], true, bundles[n])
 		if err != nil {
-			return err
+			return fmt.Errorf("render admission for module %s: %w", module, err)
 		}
 		if err := cluster.checkBindingTargets(ctx, module, manifest, selected); err != nil {
 			return err
@@ -137,7 +137,7 @@ func (cluster *launcher) admitSelected(ctx context.Context) error {
 	}
 	for n, manifest := range manifests {
 		if err := cluster.applyDelivery(ctx, deliverer, gatewayURL, names[n], manifest); err != nil {
-			return err
+			return fmt.Errorf("apply admission for module %s: %w", names[n], err)
 		}
 	}
 	return nil
