@@ -198,8 +198,13 @@ function build(pkg, index) {
 		fs.rmSync(archive, { recursive: true, force: true });
 	}
 }
+let activePackage = read(project).name;
 try {
-	selected.forEach(build);
+	selected.forEach((pkg, index) => {
+		activePackage = pkg.name;
+		build(pkg, index);
+	});
+	activePackage = read(project).name;
 	// npm links a workspace outside the project without installing its
 	// transitive dependencies. Install the archive built from that checkout
 	// as a regular package. Next and Vite then see the same package layout
@@ -224,6 +229,9 @@ try {
 		save(project, doc);
 	}
 	install(project, new Map(linked.map((pkg) => [pkg.name, pkg.dir])), archives);
+} catch (error) {
+	console.error("codefly: local npm package failed: " + activePackage);
+	throw error;
 } finally {
 	fs.rmSync(scratch, { recursive: true, force: true });
 }

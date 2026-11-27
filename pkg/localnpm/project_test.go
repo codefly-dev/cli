@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/codefly-dev/core/localsource"
@@ -105,4 +106,21 @@ func TestStageServiceInstallsSourcePackagesWithTheirRuntimeDependencies(t *testi
 	result, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(result))
 	require.Equal(t, "from the working tree and third-party dependency\n", string(result))
+}
+
+func TestInstallFailureIdentifiesItsSourcePackage(t *testing.T) {
+	owner := t.TempDir()
+	require.NoError(t, exec.Command("git", "init", owner).Run())
+	require.NoError(t, os.WriteFile(filepath.Join(owner, "package.json"), []byte(`{"name":"@example/kit","version":"1.0.0","scripts":{"build":"exit 1"}}`), 0600))
+	project := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(project, "package.json"), []byte(`{"name":"consumer","dependencies":{"@example/kit":"1.0.0"}}`), 0600))
+	require.NoError(t, Stage(t.Context(), project, &localsource.Selection{Checkouts: []localsource.Checkout{{Path: owner}}}))
+	bin := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "npm"), []byte("#!/bin/sh\necho 'npm error code ENOTFOUND' >&2\nexit 1\n"), 0700))
+	cmd := exec.Command("node", Installer)
+	cmd.Dir = project
+	cmd.Env = append(cmd.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	output, err := cmd.CombinedOutput()
+	require.Error(t, err)
+	require.Contains(t, strings.Split(string(output), "\n"), "codefly: local npm package failed: @example/kit")
 }
