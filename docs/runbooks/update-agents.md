@@ -39,7 +39,7 @@ the release over the rebuild, or refuses it when that release cannot be fetched
 - `--audit-agents` — run the `govulncheck` audit on each agent (slow; **off by default**, because
   `--with-agents` is meant as a quick "pick up local changes" loop).
 
-Quarantined agent packages are skipped by `--with-agents` (and by `agent build --all`).
+Both `--with-agents` and `agent build --all` install selected source packagers before building the agents that depend on them. Independent agents still build in parallel. A failed packager blocks its dependents, and a dependency cycle reports the affected directories. Both commands skip quarantined packages.
 
 ### Get / refresh the canonical checkouts
 

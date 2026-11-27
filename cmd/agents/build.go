@@ -233,7 +233,7 @@ func buildAllAgents(ctx context.Context, root string, opts buildOptions) error {
 // discoverBuildableAgents reads each directory's manifest and sorts the
 // agents into buildable and quarantined; a directory without a manifest is
 // not an agent, and an unreadable manifest is a discovery failure.
-func discoverBuildableAgents(dirs []string) (agents []string, quarantined []quarantinedAgent, discoveryFailures []error) {
+func discoverBuildableAgents(dirs []string) (agents []buildableAgent, quarantined []quarantinedAgent, discoveryFailures []error) {
 	for _, dir := range dirs {
 		name := filepath.Base(dir)
 		yamlPath := filepath.Join(dir, "agent.codefly.yaml")
@@ -258,7 +258,7 @@ func discoverBuildableAgents(dirs []string) (agents []string, quarantined []quar
 			quarantined = append(quarantined, quarantinedAgent{name: name, reason: ag.QuarantineReason})
 			continue
 		}
-		agents = append(agents, dir)
+		agents = append(agents, buildableAgent{dir: dir, manifest: ag})
 	}
 	return agents, quarantined, discoveryFailures
 }
@@ -309,6 +309,78 @@ func summarizeAgentBuilds(results []*agentBuildResult, elapsed time.Duration) []
 	return failed
 }
 
+type buildableAgent struct {
+	dir      string
+	manifest agentYAML
+}
+
+// A source packager selected in the same build must be installed before
+// consumers attempt to load its executable. External packagers are loaded
+// through normal agent resolution.
+type agentBuildStep struct{ index, packager int }
+
+func agentBuildWaves(ctx context.Context, agents []buildableAgent) ([][]agentBuildStep, error) {
+	selection, err := localsource.FromEnv(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if selection != nil {
+		ctx = localsource.WithSelection(ctx, selection)
+	}
+	providers := make(map[string]int)
+	inputs := make([]string, len(agents))
+	for i, candidate := range agents {
+		dir, manifest := candidate.dir, candidate.manifest
+		if manifest.Kind == string(resources.ServiceAgent) {
+			id := manifest.Publisher + "/" + manifest.Name + ":" + manifest.Version
+			if previous, exists := providers[id]; exists {
+				return nil, fmt.Errorf("duplicate service agent %s in %s and %s", id, agents[previous].dir, dir)
+			}
+			providers[id] = i
+		}
+		if manifest.Source != nil && !isSelfHostedSourcePackager(&manifest) {
+			source, err := resources.ParseAgent(ctx, resources.ServiceAgent, strings.TrimSpace(manifest.Source.Agent))
+			if err != nil {
+				return nil, fmt.Errorf("parse source packager for %s: %w", dir, err)
+			}
+			if selection != nil {
+				if _, err := manager.ResolveLatest(ctx, source); err != nil {
+					return nil, fmt.Errorf("resolve source packager for %s: %w", dir, err)
+				}
+			}
+			inputs[i] = source.Publisher + "/" + source.Name + ":" + source.Version
+		}
+	}
+	var waves [][]agentBuildStep
+	done := make(map[int]bool)
+	for len(done) < len(agents) {
+		var wave []agentBuildStep
+		for i, input := range inputs {
+			provider, selected := providers[input]
+			if !selected {
+				provider = -1
+			}
+			if !done[i] && (provider < 0 || done[provider]) {
+				wave = append(wave, agentBuildStep{i, provider})
+			}
+		}
+		if len(wave) == 0 {
+			var cycle []string
+			for i, agent := range agents {
+				if !done[i] {
+					cycle = append(cycle, agent.dir)
+				}
+			}
+			return nil, fmt.Errorf("source packager dependency cycle prevents builds in %s", strings.Join(cycle, ", "))
+		}
+		for _, step := range wave {
+			done[step.index] = true
+		}
+		waves = append(waves, wave)
+	}
+	return waves, nil
+}
+
 func buildAgents(ctx context.Context, root string, dirs []string, opts buildOptions) error {
 	agents, quarantined, discoveryFailures := discoverBuildableAgents(dirs)
 	reportQuarantined(quarantined)
@@ -344,29 +416,40 @@ func buildAgents(ctx context.Context, root string, dirs []string, opts buildOpti
 	results := make([]*agentBuildResult, len(agents))
 	var completed atomic.Int64
 
-	started := time.Now()
-	g, groupCtx := errgroup.WithContext(ctx)
-	g.SetLimit(jobs)
-	for i := range agents {
-		if err := groupCtx.Err(); err != nil {
-			results[i] = &agentBuildResult{label: filepath.Base(agents[i]), dir: agents[i], err: err}
-			continue
-		}
-		g.Go(func() error {
-			log := &agentLogger{}
-			res := compileAgent(groupCtx, agents[i], log, opts.nativeOnly, false, nil)
-			results[i] = res
-			n := completed.Add(1)
-			if res.err != nil {
-				cli.Error("[%d/%d] %s ✗ %v", n, len(agents), res.label, res.err)
-				log.flush() // surface the buffered build output so failures are debuggable
-			} else {
-				cli.Info("[%d/%d] %s", n, len(agents), res.summary())
-			}
-			return nil
-		})
+	waves, err := agentBuildWaves(ctx, agents)
+	if err != nil {
+		return err
 	}
-	_ = g.Wait()
+	started := time.Now()
+	for _, wave := range waves {
+		g, groupCtx := errgroup.WithContext(ctx)
+		g.SetLimit(jobs)
+		for _, step := range wave {
+			i := step.index
+			if step.packager >= 0 && results[step.packager].err != nil {
+				results[i] = &agentBuildResult{label: filepath.Base(agents[i].dir), dir: agents[i].dir, err: fmt.Errorf("source packager %s failed to build", agents[step.packager].dir)}
+				continue
+			}
+			if err := groupCtx.Err(); err != nil {
+				results[i] = &agentBuildResult{label: filepath.Base(agents[i].dir), dir: agents[i].dir, err: err}
+				continue
+			}
+			g.Go(func() error {
+				log := &agentLogger{}
+				res := compileAgent(groupCtx, agents[i].dir, log, opts.nativeOnly, false, nil)
+				results[i] = res
+				n := completed.Add(1)
+				if res.err != nil {
+					cli.Error("[%d/%d] %s ✗ %v", n, len(agents), res.label, res.err)
+					log.flush() // surface the buffered build output so failures are debuggable
+				} else {
+					cli.Info("[%d/%d] %s", n, len(agents), res.summary())
+				}
+				return nil
+			})
+		}
+		_ = g.Wait()
+	}
 	elapsed := time.Since(started)
 
 	// Audits stay serialized after plugin-owned packaging. Builder.Package has
