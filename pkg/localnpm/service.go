@@ -62,14 +62,10 @@ func StageService(ctx context.Context, service, project, scratch string, selecti
 		return err
 	}
 	project = filepath.Join(dir, relative)
-	// Next's Pages Router uses a package's physical path to distinguish
-	// dependency styles from application-global CSS. Keep source dependencies
-	// in sibling workspaces and give those workspaces npm's hoisted modules.
+	// Build dependency packages outside the application, then install their
+	// archives under its node_modules like published packages.
 	packages := filepath.Join(scratch, "packages")
 	if err := os.Mkdir(packages, 0700); err != nil {
-		return err
-	}
-	if err := os.Symlink(filepath.Join(project, "node_modules"), filepath.Join(packages, "node_modules")); err != nil {
 		return err
 	}
 	return install(ctx, project, selection, packages)

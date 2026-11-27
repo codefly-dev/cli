@@ -45,6 +45,9 @@ codefly agent build --dir service-go-grpc --native-only
 
 A missing or stale selected agent produces a rebuild diagnostic. Generated
 frontend projects build their owned npm packages from the selected checkouts.
+For a native Next.js service, Codefly installs sibling packages from the local
+archives it builds so npm resolves their runtime dependencies and peers.
+The selected service and its packages build in a private directory.
 For selected Go service builds, use the native runner. The Nix and Docker Go
 runners currently reject this mode.
 

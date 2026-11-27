@@ -54,14 +54,21 @@ func TestLocalPackageBuildUsesOwnerWorkspaceConfiguration(t *testing.T) {
 	require.Equal(t, "owner config\n", string(result))
 }
 
-func TestStageServiceInstallsSourcePackagesOutsideAppWithHoistedDependencies(t *testing.T) {
+func TestStageServiceInstallsSourcePackagesWithTheirRuntimeDependencies(t *testing.T) {
+	thirdParty := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(thirdParty, "package.json"), []byte(`{"name":"example-third-party","version":"1.0.0"}`), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(thirdParty, "index.js"), []byte(`module.exports = "third-party dependency"`), 0600))
+	pack := exec.Command("npm", "pack", "--ignore-scripts", "--silent")
+	pack.Dir = thirdParty
+	require.NoError(t, pack.Run())
+	archive := filepath.Join(thirdParty, "example-third-party-1.0.0.tgz")
 	repo := t.TempDir()
 	require.NoError(t, exec.Command("git", "init", repo).Run())
 	for name, files := range map[string]map[string]string{
 		"site/code": {"package.json": `{"name":"site","dependencies":{"@example/component":"file:obsolete.tgz"}}`},
 		"component": {
-			"package.json": `{"name":"@example/component","version":"1.0.0","dependencies":{"@example/theme":"1.0.0"}}`,
-			"index.js":     `module.exports = require("@example/theme")`,
+			"package.json": `{"name":"@example/component","version":"1.0.0","dependencies":{"@example/theme":"1.0.0","example-third-party":"file:` + archive + `"}}`,
+			"index.js":     `module.exports = require("@example/theme") + " and " + require("example-third-party")`,
 		},
 		"theme": {
 			"package.json": `{"name":"@example/theme","version":"1.0.0"}`,
@@ -88,10 +95,14 @@ func TestStageServiceInstallsSourcePackagesOutsideAppWithHoistedDependencies(t *
 	require.NoError(t, err)
 	privateRoot, err := filepath.EvalSymlinks(stage)
 	require.NoError(t, err)
-	require.Equal(t, filepath.Join(privateRoot, "packages"), filepath.Dir(resolved))
+	require.Equal(t, filepath.Join(privateRoot, "service", "code", "node_modules", "@example", "component"), resolved)
+	reinstall := exec.Command("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+	reinstall.Dir = project
+	installLog, err := reinstall.CombinedOutput()
+	require.NoError(t, err, string(installLog))
 	cmd := exec.Command("node", "-p", `require("@example/component")`)
 	cmd.Dir = project
 	result, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(result))
-	require.Equal(t, "from the working tree\n", string(result))
+	require.Equal(t, "from the working tree and third-party dependency\n", string(result))
 }

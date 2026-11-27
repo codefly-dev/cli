@@ -38,7 +38,7 @@ const fields = [
 	"devDependencies",
 ];
 
-function install(dir, pkgs) {
+function install(dir, pkgs, archives = new Map()) {
 	run(dir, "npm", [
 		"install",
 		"--package-lock-only",
@@ -51,8 +51,15 @@ function install(dir, pkgs) {
 	).packages;
 	for (const [key, entry] of Object.entries(lock)) {
 		const match = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)$/.exec(key);
+		if (!match) continue;
+		const archive = archives.get(match[1]);
 		if (
-			match &&
+			archive &&
+			entry.resolved?.startsWith("file:") &&
+			!entry.link &&
+			path.resolve(dir, entry.resolved.slice(5)) === archive
+		) continue;
+		if (
 			(owned(match[1]) || (entry.name && owned(entry.name))) &&
 			(!pkgs.has(match[1]) ||
 				!entry.link ||
@@ -87,6 +94,9 @@ function stageDependencies(dir, doc, pkgs) {
 		}
 	}
 }
+
+const archives = new Map();
+const external = (pkg) => pkg.dir.split(path.sep)[0] === "..";
 
 function build(pkg, index) {
 	const target = path.resolve(project, pkg.dir);
@@ -165,6 +175,12 @@ function build(pkg, index) {
 			{ cwd: build, encoding: "utf8" },
 		);
 		const [{ filename }] = JSON.parse(listing);
+		if (external(pkg)) {
+			const file = path.join(project, ".codefly-local-npm", "archives", path.basename(pkg.dir) + ".tgz");
+			fs.mkdirSync(path.dirname(file), { recursive: true });
+			fs.copyFileSync(path.join(archive, filename), file);
+			archives.set(pkg.name, file);
+		}
 		run(result, "tar", [
 			"-xzf",
 			path.join(archive, filename),
@@ -184,7 +200,30 @@ function build(pkg, index) {
 }
 try {
 	selected.forEach(build);
-	install(project, new Map(selected.map((pkg) => [pkg.name, pkg.dir])));
+	// npm links a workspace outside the project without installing its
+	// transitive dependencies. Install the archive built from that checkout
+	// as a regular package. Next and Vite then see the same package layout
+	// and npm owns the full dependency tree, including hoisting and peers.
+	const linked = selected.filter((pkg) => !external(pkg));
+	if (archives.size) {
+		const doc = read(project);
+		const externalWorkspaces = new Set(selected.filter(external).map((pkg) => pkg.dir));
+		doc.workspaces = doc.workspaces.filter((dir) => !externalWorkspaces.has(dir));
+		doc.overrides ??= {};
+		for (const [name, archive] of archives) {
+			const spec = "file:" + path.relative(project, archive);
+			for (const field of fields) {
+				if (Object.hasOwn(doc[field] ?? {}, name)) doc[field][name] = spec;
+			}
+			const override = doc.overrides[name];
+			doc.overrides[name] =
+				typeof override === "object" && override !== null
+					? { ...override, ".": spec }
+					: spec;
+		}
+		save(project, doc);
+	}
+	install(project, new Map(linked.map((pkg) => [pkg.name, pkg.dir])), archives);
 } finally {
 	fs.rmSync(scratch, { recursive: true, force: true });
 }
