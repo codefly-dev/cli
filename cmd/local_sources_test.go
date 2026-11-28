@@ -35,7 +35,7 @@ func TestLocalSourcesExecUsesUnpublishedGoCode(t *testing.T) {
 		return dir
 	}
 	producer := checkout("quill", "package quill\nconst Value = \"published\"\n")
-	consumer := checkout("directory", "package main\nimport (\"fmt\"; \"github.com/local-test/quill\")\nfunc main(){fmt.Print(quill.Value)}\n")
+	consumer := checkout("directory", "//go:generate go run .\npackage main\nimport (\"fmt\"; \"github.com/local-test/quill\")\nfunc main(){fmt.Print(quill.Value)}\n")
 	f := filepath.Join(consumer, "go.mod")
 	require.NoError(t, os.WriteFile(f, []byte("module github.com/local-test/directory\ngo 1.25.0\nrequire github.com/local-test/quill v0.0.1\n"), 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(producer, "main.go"), []byte("package quill\nconst Value = \"unpublished edit\"\n"), 0600))
@@ -55,6 +55,10 @@ func TestLocalSourcesExecUsesUnpublishedGoCode(t *testing.T) {
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
 	cmd.SetArgs([]string{"exec", "--dir", consumer, "--", "go", "run", "."})
+	require.NoError(t, cmd.ExecuteContext(t.Context()), out.String())
+	require.Equal(t, "unpublished edit", out.String())
+	out.Reset()
+	cmd.SetArgs([]string{"exec", "--dir", consumer, "--", "go", "generate", "."})
 	require.NoError(t, cmd.ExecuteContext(t.Context()), out.String())
 	require.Equal(t, "unpublished edit", out.String())
 }

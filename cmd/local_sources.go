@@ -174,7 +174,7 @@ func validateGoInvocation(args []string) error {
 	}
 	const install = "install"
 	switch args[1] {
-	case "build", "test", "list", goRun, "vet", install:
+	case "build", "generate", "test", "list", goRun, "vet", install:
 	default:
 		return fmt.Errorf("go %s is outside the local build workflow", args[1])
 	}
