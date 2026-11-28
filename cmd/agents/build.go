@@ -864,7 +864,9 @@ func resolveAgentSource(ctx context.Context, root string, manifest *agentYAML) (
 			return "", nil, fmt.Errorf("source agent version %q is not canonical: %w", agent.Version, err)
 		}
 	}
-	return dir, agent, nil
+	// Go checks module membership against the working directory of the
+	// bootstrap process. Use the same physical path for it and the go.work.
+	return physicalDir, agent, nil
 }
 
 func buildSourcePackager(ctx context.Context, sourceDir, destination string, bootstrap []string) error {

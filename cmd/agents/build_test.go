@@ -232,14 +232,30 @@ func TestAgentSourceSelectsExactNestedProject(t *testing.T) {
 		Agent:     "codefly.dev/go:0.0.49",
 	}}
 
-	dir, agent, err := resolveAgentSource(context.Background(), root, &manifest)
+	alias := filepath.Join(t.TempDir(), "linked-checkout")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	physicalSource, err := filepath.EvalSymlinks(source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dir != source || agent.Publisher != "codefly.dev" || agent.Name != "go" || agent.Version != "0.0.49" {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical, _, err := resolveAgentSource(t.Context(), realRoot, &manifest)
+	if err != nil || canonical != physicalSource {
+		t.Fatalf("canonical checkout source = %q, %v; want %q", canonical, err, physicalSource)
+	}
+	dir, agent, err := resolveAgentSource(context.Background(), alias, &manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir != physicalSource || agent.Publisher != "codefly.dev" || agent.Name != "go" || agent.Version != "0.0.49" {
 		t.Fatalf("resolved source = %q %+v", dir, agent)
 	}
-	prepared, err := prepareAgentSource(context.Background(), root, &manifest)
+	prepared, err := prepareAgentSource(context.Background(), alias, &manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,10 +264,6 @@ func TestAgentSourceSelectsExactNestedProject(t *testing.T) {
 		t.Fatalf("prepared source agent = %+v, want %+v", got, agent)
 	}
 	linked, err := filepath.EvalSymlinks(filepath.Join(prepared.Service.Dir(), "code"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	physicalSource, err := filepath.EvalSymlinks(source)
 	if err != nil {
 		t.Fatal(err)
 	}
