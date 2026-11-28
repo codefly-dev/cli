@@ -160,8 +160,8 @@ func inspectUnusedNetwork(ctx context.Context, ref string, exactID, remove bool,
 	if err != nil {
 		return false, err
 	}
-	for _, c := range attached.Items {
-		if containerReferencesNetwork(c, inspect.ID, inspect.Name) {
+	for i := range attached.Items {
+		if containerReferencesNetwork(&attached.Items[i], inspect.ID, inspect.Name) {
 			return false, nil
 		}
 	}
@@ -174,7 +174,7 @@ func inspectUnusedNetwork(ctx context.Context, ref string, exactID, remove bool,
 	return true, nil
 }
 
-func containerReferencesNetwork(c container.Summary, id, name string) bool {
+func containerReferencesNetwork(c *container.Summary, id, name string) bool {
 	mode := string(c.HostConfig.NetworkMode)
 	if mode == id || mode == name {
 		return true

@@ -19,21 +19,21 @@ func TestInstallSelectsWorkingTreeContentAndRefusesMissingPackages(t *testing.T)
 		t.Helper()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0600))
 	}
-	write(checkout, "package.json", `{"name":"@obin-ai/demo","version":"1.0.0","files":["index.js"]}`)
+	write(checkout, "package.json", `{"name":"@northwind/demo","version":"1.0.0","files":["index.js"]}`)
 	write(checkout, "index.js", "module.exports = 'edited checkout';")
 	projection := t.TempDir()
-	const original = `{"name":"consumer","version":"1.0.0","dependencies":{"@obin-ai/demo":"file:obsolete.tgz"}}`
+	const original = `{"name":"consumer","version":"1.0.0","dependencies":{"@northwind/demo":"file:obsolete.tgz"}}`
 	write(projection, "package.json", original)
 	s := &localsource.Selection{Checkouts: []localsource.Checkout{{Path: checkout}}}
 	t.Setenv("npm_config_offline", "true")
 	require.NoError(t, Install(t.Context(), projection, s))
-	cmd := exec.Command("node", "-p", "require('@obin-ai/demo')")
+	cmd := exec.Command("node", "-p", "require('@northwind/demo')")
 	cmd.Dir = projection
 	out, err := cmd.Output()
 	require.NoError(t, err)
 	require.Equal(t, "edited checkout\n", string(out))
-	write(projection, "package.json", `{"name":"consumer","dependencies":{"@obin-ai/missing":"*"}}`)
-	require.ErrorContains(t, Stage(t.Context(), projection, s), "expected one local source for @obin-ai/missing")
+	write(projection, "package.json", `{"name":"consumer","dependencies":{"@northwind/missing":"*"}}`)
+	require.ErrorContains(t, Stage(t.Context(), projection, s), "expected one local source for @northwind/missing")
 }
 
 func TestStageSelectsOnlyAnOptedInFrontendBuild(t *testing.T) {
@@ -61,14 +61,14 @@ func TestLocalPackageBuildUsesOwnerWorkspaceConfiguration(t *testing.T) {
 	dir := filepath.Join(owner, "libraries", "ui")
 	require.NoError(t, os.MkdirAll(dir, 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(owner, "tsconfig.base.json"), []byte(`{"description":"owner config"}`), 0600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"@obin-ai/ui","version":"1.0.0","files":["index.js"],"scripts":{"build":"node build.js"}}`), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"@northwind/ui","version":"1.0.0","files":["index.js"],"scripts":{"build":"node build.js"}}`), 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "build.js"), []byte(`require("fs").writeFileSync("index.js","module.exports="+JSON.stringify(require("../../tsconfig.base.json").description))`), 0600))
 	dst := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dst, "package.json"), []byte(`{"name":"app","version":"1.0.0","dependencies":{"@obin-ai/ui":"2.0.0"}}`), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dst, "package.json"), []byte(`{"name":"app","version":"1.0.0","dependencies":{"@northwind/ui":"2.0.0"}}`), 0600))
 	t.Setenv("npm_config_offline", "true")
 	sel := &localsource.Selection{Checkouts: []localsource.Checkout{{Path: owner}}}
 	require.NoError(t, Install(t.Context(), dst, sel))
-	cmd := exec.Command("node", "-p", "require('@obin-ai/ui')")
+	cmd := exec.Command("node", "-p", "require('@northwind/ui')")
 	cmd.Dir = dst
 	result, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(result))

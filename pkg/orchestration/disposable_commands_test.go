@@ -23,15 +23,19 @@ import (
 
 func disposableCommandCLI(t *testing.T) string {
 	t.Helper()
+	captureEngineEvidence := os.Getenv("CODEFLY_TEST_DISPOSABLE_ENGINE") == "1"
 	binary := filepath.Join(t.TempDir(), "codefly")
-	if os.Getenv("CODEFLY_TEST_DISPOSABLE_ENGINE") == "1" {
+	if captureEngineEvidence {
 		binary = filepath.Join(os.Getenv("CODEFLY_TEST_DISPOSABLE_EVIDENCE"), "codefly")
 	}
 	command := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../../cmd/codefly")
-	command.Env = append(os.Environ(), "GOWORK=off")
+	if captureEngineEvidence {
+		// The real-engine receipt qualifies the standalone module pins.
+		command.Env = append(os.Environ(), "GOWORK=off")
+	}
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "%s", output)
-	if os.Getenv("CODEFLY_TEST_DISPOSABLE_ENGINE") == "1" {
+	if captureEngineEvidence {
 		data, readErr := os.ReadFile(binary)
 		require.NoError(t, readErr)
 		metadata, readErr := exec.CommandContext(t.Context(), "go", "version", "-m", binary).CombinedOutput()

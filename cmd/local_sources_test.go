@@ -34,11 +34,11 @@ func TestLocalSourcesExecUsesUnpublishedGoCode(t *testing.T) {
 		git("-c", "user.name=Local", "-c", "user.email=local@example.org", "-c", "commit.gpgsign=false", "commit", "-qm", "base")
 		return dir
 	}
-	producer := checkout("robin", "package robin\nconst Value = \"published\"\n")
-	consumer := checkout("directory", "package main\nimport (\"fmt\"; \"github.com/local-test/robin\")\nfunc main(){fmt.Print(robin.Value)}\n")
+	producer := checkout("quill", "package quill\nconst Value = \"published\"\n")
+	consumer := checkout("directory", "package main\nimport (\"fmt\"; \"github.com/local-test/quill\")\nfunc main(){fmt.Print(quill.Value)}\n")
 	f := filepath.Join(consumer, "go.mod")
-	require.NoError(t, os.WriteFile(f, []byte("module github.com/local-test/directory\ngo 1.25.0\nrequire github.com/local-test/robin v0.0.1\n"), 0600))
-	require.NoError(t, os.WriteFile(filepath.Join(producer, "main.go"), []byte("package robin\nconst Value = \"unpublished edit\"\n"), 0600))
+	require.NoError(t, os.WriteFile(f, []byte("module github.com/local-test/directory\ngo 1.25.0\nrequire github.com/local-test/quill v0.0.1\n"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(producer, "main.go"), []byte("package quill\nconst Value = \"unpublished edit\"\n"), 0600))
 	selected, err := defaultSourceRoot(collection)
 	require.NoError(t, err)
 	require.Equal(t, collection, selected)

@@ -511,11 +511,11 @@ func (cluster *launcher) runningDelivery(unique string) func(context.Context) {
 func TestAdmissionDeadlineReportsTheInterruptedOperation(t *testing.T) {
 	delivery := testDelivery(hostAlwaysReady, func(ctx context.Context) error {
 		<-ctx.Done()
-		return fmt.Errorf("prepare frontend for module wiki: %w", ctx.Err())
+		return fmt.Errorf("prepare frontend for module notes: %w", ctx.Err())
 	})
 	delivery.schedule.Deadline = 30 * time.Millisecond
 	err := delivery.run(t.Context())
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.ErrorContains(t, err, "prepare frontend for module wiki")
+	require.ErrorContains(t, err, "prepare frontend for module notes")
 	require.NotContains(t, err.Error(), "last wait reason: \"\"")
 }

@@ -40,7 +40,8 @@ func ClearRunDocker(ctx context.Context, dir, namingScope string) error {
 	}
 	var failures []error
 containersLoop:
-	for _, c := range containers.Items {
+	for i := range containers.Items {
+		c := &containers.Items[i]
 		if c.Labels[dockerrun.LabelCodeflyOwner] != ownedLabel ||
 			c.Labels[dockerrun.LabelCodeflyRecoveryScope] != scope ||
 			c.Labels[dockerrun.LabelCodeflyRecoveryNamespace] != namespace ||
@@ -49,23 +50,23 @@ containersLoop:
 		}
 		// Older agents label the containers but only put owner/name on their
 		// bridges. Capture those exact IDs before the containers disappear.
-		for _, name := range userNetworks(&c) {
+		for _, name := range userNetworks(c) {
 			ep := c.NetworkSettings.Networks[name]
 			if ep != nil && ep.NetworkID != "" {
 				ids[ep.NetworkID] = true
 				continue
 			}
 			// A stopped or never-started container may retain only the name.
-			inspected, err := cli.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
-			if err == nil {
+			inspected, inspectErr := cli.NetworkInspect(ctx, name, client.NetworkInspectOptions{})
+			if inspectErr == nil {
 				ids[inspected.Network.ID] = true
-			} else if !errdefs.IsNotFound(err) {
-				failures = append(failures, fmt.Errorf("inspect network %s: %w", name, err))
+			} else if !errdefs.IsNotFound(inspectErr) {
+				failures = append(failures, fmt.Errorf("inspect network %s: %w", name, inspectErr))
 				continue containersLoop // retain the attachment evidence for retry
 			}
 		}
-		if _, err := cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
-			failures = append(failures, fmt.Errorf("remove container %s: %w", c.ID, err))
+		if _, removeErr := cli.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true}); removeErr != nil && !errdefs.IsNotFound(removeErr) {
+			failures = append(failures, fmt.Errorf("remove container %s: %w", c.ID, removeErr))
 		}
 	}
 	_, err = removeScopedNetworks(ctx, ids, scope, namespace)
@@ -84,8 +85,8 @@ func scopedNetworkIDs(ctx context.Context, cli *client.Client, filters client.Fi
 		return nil, err
 	}
 	ids := map[string]bool{}
-	for _, n := range networks.Items {
-		ids[n.ID] = true
+	for i := range networks.Items {
+		ids[networks.Items[i].ID] = true
 	}
 	return ids, nil
 }

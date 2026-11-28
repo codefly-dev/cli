@@ -29,8 +29,8 @@ source only for a clean checkout. For a single command, use
 From the collection or a member checkout, Codefly can infer the root.
 
 The native Go build uses a generated Go workspace for reachable owned
-dependencies. The selected branch can therefore supply unpublished Robin
-code to Directory without changing Directory's tracked dependency pins.
+dependencies. The selected branch can therefore supply unpublished library
+code to its callers while preserving their tracked dependency pins.
 Third-party dependencies still need to be cached or downloadable. Unset the
 two environment variables to return to the usual source resolution.
 

@@ -179,7 +179,7 @@ func TestStartupHeartbeatDescribesTheWholePlan(t *testing.T) {
 		want     string
 	}{
 		{[]string{origin}, "still starting annotations/annotations"},
-		{[]string{"wiki/web", "saas/frontend", origin}, "still starting the service run"},
+		{[]string{"notes/web", "saas/frontend", origin}, "still starting the service run"},
 		{nil, "still starting the service run"},
 	} {
 		if got := startupHeartbeat(test.services); got != test.want {
