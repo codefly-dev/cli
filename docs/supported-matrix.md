@@ -27,7 +27,7 @@ When `go.mod` moves to a new core release line, update the `core` field in
 `go test ./pkg/conformance/...` before the full coverage and race gates.
 `TestMatrixCoreMatchesGoMod` refuses a stale declared version.
 
-The current pin targets Core's `v0.19.39` release candidate. The exact
+The current pin targets Core's `v0.19.40` release. The exact
 revision in `go.mod` supplies v1 protobuf packages, agent startup and
 lifecycle declarations, and the solution and provider contracts. The source
 gates exercise the CLI against that revision. Agents creating
