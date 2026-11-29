@@ -326,6 +326,29 @@ go test ./pkg/mcp/...
 go test ./pkg/daemon/...
 ```
 
+### Tests run with a home of their own
+
+The stale process-group sweep is machine-wide: it finds its records through
+the user's home (`os.UserHomeDir`, not `CODEFLY_HOME`) and terminates groups
+whose owner is gone. Every `engine.NewWorkspaceHost` runs it, so every MCP
+server, control plane and `codefly run` built in a test does too. The agent
+socket sweep works on the temporary directory in the same way.
+
+A package whose test binary links `pkg/processgroup` therefore imports
+`internal/testhome` from one test file:
+
+```go
+import _ "github.com/codefly-dev/cli/internal/testhome"
+```
+
+It points `HOME` and `TMPDIR` at a directory of the test binary's own before
+any test runs, and keeps the Go caches, the Docker client configuration and
+the npm cache where they were. `pkg/conformance`'s
+`TestEveryTestBinaryThatCanSweepProcessesIsolatesItsHome` fails for a package
+that links the sweep without it. A test that needs a particular home still
+sets one with `t.Setenv`; a helper process re-executed from the test binary
+keeps what the test set.
+
 ### MCP server tests
 
 The MCP server has integration tests that use `ServeIO()` with in-memory readers/writers:
