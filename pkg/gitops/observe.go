@@ -795,9 +795,15 @@ func awaitApplications(ctx context.Context, project *argoProject, request *Obser
 	healthySweeps := 0
 	workloads := newWorkloadObserver(request)
 	var pending []*argoApplication
-	// timedOut says what the observation was still waiting on when the
-	// budget ran out: each application's state, the workloads Argo CD
-	// reports unhealthy, and every refusal the cluster recorded against them.
+	// timedOut says what the observation was still waiting on when it
+	// stopped: each application's state, the workloads Argo CD reports
+	// unhealthy, and every refusal the cluster recorded against them.
+	//
+	// It stops for one of two reasons, and says which. The budget running out
+	// is a timeout. The caller's own context ending (an interrupt, a parent
+	// deadline) is not: reported as a timeout it sent the reader to raise a
+	// budget that had not run out, and hid the cancellation from callers
+	// testing for it.
 	timedOut := func() error {
 		states := make([]string, 0, len(names))
 		for _, name := range names {
@@ -805,6 +811,10 @@ func awaitApplications(ctx context.Context, project *argoProject, request *Obser
 			states = append(states, fmt.Sprintf("%s(sync=%s health=%s operation=%s revision=%s)", name, state.Sync, state.Health, state.Operation, state.Revision))
 		}
 		message := fmt.Sprintf("health observation on Argo CD timed out: %s", strings.Join(states, ", "))
+		interrupted := ctx.Err()
+		if interrupted != nil {
+			message = fmt.Sprintf("health observation on Argo CD was interrupted before its %s budget ran out: %s", timeout, strings.Join(states, ", "))
+		}
 		if unhealthy := unhealthyResources(pending); len(unhealthy) > 0 {
 			message += "; still waiting on " + strings.Join(unhealthy, "; ")
 		}
@@ -813,6 +823,9 @@ func awaitApplications(ctx context.Context, project *argoProject, request *Obser
 		}
 		if workloads.readErr != nil {
 			message += fmt.Sprintf("; the delivered workloads' events could not be read (%v)", workloads.readErr)
+		}
+		if interrupted != nil {
+			return fmt.Errorf("%s: %w", message, interrupted)
 		}
 		return errors.New(message)
 	}
