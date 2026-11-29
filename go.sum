@@ -113,8 +113,8 @@ github.com/codefly-dev/authority/libraries/hop/go v0.2.1-0.20261126210708-4135e4
 github.com/codefly-dev/authority/libraries/hop/go v0.2.1-0.20261126210708-4135e4254c09/go.mod h1:A8aBUmMkQRBTLVjd9XYcpmsS4kpWUmmln9anfxae2bQ=
 github.com/codefly-dev/authority/libraries/solutionhost/go v0.0.0-20261126210708-4135e4254c09 h1:IJANyV+JGQpigXgSb4MFw4Jlr3/5wgmftLuZAbqhrzY=
 github.com/codefly-dev/authority/libraries/solutionhost/go v0.0.0-20261126210708-4135e4254c09/go.mod h1:Fq3AXjdzVhV1gcGuoNh0HbUGrVClrTfutVsicy1wusY=
-github.com/codefly-dev/core v0.19.38-0.20261126202006-b858e99a7bad h1:U//4aJAw8tocqiUbqsGzUCqa6Cv2r+Z2HluBIIy/NwY=
-github.com/codefly-dev/core v0.19.38-0.20261126202006-b858e99a7bad/go.mod h1:o1QL2R07T7loFtNmf4LgYFVTzR5OPWKwvmTE09iob6k=
+github.com/codefly-dev/core v0.19.38-0.20261127191608-9af08e8bd300 h1:xPPW5lko4CBKr5BPWJz475mi4S+RP6mq2Swth3CDvd4=
+github.com/codefly-dev/core v0.19.38-0.20261127191608-9af08e8bd300/go.mod h1:o1QL2R07T7loFtNmf4LgYFVTzR5OPWKwvmTE09iob6k=
 github.com/codefly-dev/golor v0.1.3 h1:xmo+ceyJFRYZdvpWE2fNd0jeaadp/Ibm1BnganiGKOc=
 github.com/codefly-dev/golor v0.1.3/go.mod h1:sl/u/K1l7J0Pr3xyVZp8fOJYQItKKst1No9JqgzLLoY=
 github.com/codefly-dev/gortk v0.2.0 h1:7bOlS5valYz2zil+fZctQNcPCYBcPj86abcw9N8h1hQ=
