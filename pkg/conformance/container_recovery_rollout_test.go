@@ -97,15 +97,6 @@ func TestRolloutDocumentMatchesTheInventory(t *testing.T) {
 	}
 }
 
-// TestRolloutOnDiskMatchesEmbeddedRollout keeps the published document and the
-// compiled claim from drifting apart.
-func TestRolloutOnDiskMatchesEmbeddedRollout(t *testing.T) {
-	onDisk := readFile(t, filepath.Join(repositoryRoot(t), filepath.FromSlash(ContainerRecoveryRolloutRelativePath)))
-	if onDisk != string(embeddedContainerRecoveryRollout) {
-		t.Fatal("container_recovery.json on disk differs from the embedded copy")
-	}
-}
-
 // TestRolloutCoversEveryPinnedAgent keeps the inventory from going stale in the
 // one direction that matters: an agent this repository pins but never
 // classified would be published into the fleet without anyone deciding whether

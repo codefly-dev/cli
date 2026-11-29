@@ -418,6 +418,7 @@ func TestBudgetExpiringMidSweepReportsTheLastCompleteReading(t *testing.T) {
 	target, err := VerifyLocalK3dTarget(context.Background(), env)
 	require.NoError(t, err)
 
+	start := time.Now()
 	_, err = completionObserver{env: env, target: &target}.await(
 		context.Background(),
 		[]ownedResource{{kind: "Job", namespace: "backend", name: "schema-migrate"}},
@@ -426,6 +427,9 @@ func TestBudgetExpiringMidSweepReportsTheLastCompleteReading(t *testing.T) {
 	)
 
 	require.ErrorContains(t, err, "did not reach bootstrapped within 8s")
+	// The budget bounds observation itself: a resource that never finishes
+	// returns rather than polling until the caller gives up.
+	require.Less(t, time.Since(start), 30*time.Second)
 	require.ErrorContains(t, err, "Job backend/schema-migrate: 0/1 completions")
 	require.NotContains(t, err.Error(), "context deadline exceeded")
 	require.NotContains(t, err.Error(), "no longer reports it")
@@ -448,27 +452,6 @@ func TestObservationFailsAResourceTheTargetStopsReporting(t *testing.T) {
 	)
 
 	require.ErrorContains(t, err, "applied but the target no longer reports it")
-	require.Less(t, time.Since(start), 30*time.Second)
-}
-
-// The budget bounds observation itself: a resource that never finishes returns
-// rather than polling until the caller gives up.
-func TestObservationStopsAtTheCallerBudget(t *testing.T) {
-	harness := newKubernetesCommandHarness(t)
-	harness.clusterHas("job", "schema-migrate", `{"spec":{"completions":1},"status":{"succeeded":0}}`)
-	env := harness.verifiedEnvironment()
-	target, err := VerifyLocalK3dTarget(context.Background(), env)
-	require.NoError(t, err)
-
-	start := time.Now()
-	_, err = completionObserver{env: env, target: &target}.await(
-		context.Background(),
-		[]ownedResource{{kind: "Job", namespace: "backend", name: "schema-migrate"}},
-		StageBootstrapped,
-		4*time.Second,
-	)
-
-	require.ErrorContains(t, err, "did not reach bootstrapped within 4s")
 	require.Less(t, time.Since(start), 30*time.Second)
 }
 

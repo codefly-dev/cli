@@ -327,12 +327,19 @@ func TestRotateRefusesAKeyThatMovedSinceThePlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	moved := maps.Clone(store.documents[consumerKey])
 	store.versions = map[string]int{consumerKey: 5}
 	_, err = plan.Apply(context.Background(), store, false)
 	if err == nil || !strings.Contains(err.Error(), consumerKey+" changed after the plan read it") {
 		t.Fatalf("Apply = %v, want the moved key refused by name", err)
 	}
-	if store.documents[evidenceKey][evidencePassword] != oldPassword || slices.Contains(store.writes[:1], consumerKey) {
-		t.Error("the rotation was left half-applied or overwrote the moved key")
+	if store.documents[evidenceKey][evidencePassword] != oldPassword {
+		t.Error("the rotation was left half-applied")
+	}
+	// Never overwritten means never written, at any point of the apply or of
+	// the restore, and holding what it held. Looking at the first write alone
+	// passed an apply that wrote the moved key second and then refused.
+	if slices.Contains(store.writes, consumerKey) || !maps.Equal(store.documents[consumerKey], moved) {
+		t.Errorf("the moved key was written (writes %v) or no longer holds what someone else put there", store.writes)
 	}
 }

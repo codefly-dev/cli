@@ -625,15 +625,22 @@ func TestDeclaredGoModuleManifestsAreBoundThroughAnIgnorePolicyThatExcludesThem(
 
 	first := fixture.key(t, emitted, declared)
 	fixture.write(t, "code/go.sum", "example.test/dep v2.0.0 h1:BBBB=\n")
-	require.NotEqual(t, first, fixture.key(t, emitted, declared), "a lock change must move the key even when the policy hides it from the context")
+	afterLock := fixture.key(t, emitted, declared)
+	require.NotEqual(t, first, afterLock, "a lock change must move the key even when the policy hides it from the context")
 
+	// Compared with the key taken after the lock change: against the first key
+	// the lock change alone made the two differ, and a go.mod left out of the
+	// key (a stale image reused for new requirements) passed.
 	fixture.write(t, "code/go.mod", "module example.test/api\n\ngo 1.25\n\nrequire example.test/dep v2.0.0\n")
-	second := fixture.key(t, emitted, declared)
-	require.NotEqual(t, first, second)
+	require.NotEqual(t, afterLock, fixture.key(t, emitted, declared), "a go.mod change must move the key on its own")
 
 	// A recipe declaring no download does not bind them, because nothing reads
-	// them outside the context in that case.
-	require.Equal(t, fixture.key(t, emitted), fixture.key(t, emitted), "the digest is stable for a recipe with no declared download")
+	// them outside the context in that case: a manifest changed between two
+	// keys leaves them equal.
+	undeclared := fixture.key(t, emitted)
+	fixture.write(t, "code/go.sum", "example.test/dep v3.0.0 h1:CCCC=\n")
+	fixture.write(t, "code/go.mod", "module example.test/api\n\ngo 1.25\n\nrequire example.test/dep v3.0.0\n")
+	require.Equal(t, undeclared, fixture.key(t, emitted), "a recipe with no declared download does not bind manifests the context excludes")
 }
 
 func TestDeclaredGoModuleRootOutsideTheContextRefusesToCache(t *testing.T) {

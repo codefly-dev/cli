@@ -294,8 +294,13 @@ exit 0
 	require.Len(t, published, 2)
 
 	logged := readFile(t, dockerLog)
-	require.NotContains(t, string(logged), "docker push",
-		"buildx pushes the manifest list itself")
+	// The stand-in logs its arguments, so a separate push is a line that
+	// starts with the verb. (Looking for "docker push" could never match: the
+	// program's own name is not among its arguments.)
+	for _, line := range strings.Split(string(logged), "\n") {
+		require.False(t, strings.HasPrefix(line, "push "), "buildx pushes the manifest list itself; a separate push ran: %s", line)
+	}
+	require.Contains(t, string(logged), "--push", "the multi-platform build must push through buildx")
 	require.Contains(t, dependentBuildLine(t, logged, "go"),
 		"--build-arg "+companions.BaseImageArg+"=ghcr.io/codefly-dev/codefly@sha256:"+pushedBaseDigest)
 }

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A lost index with a key still in custody is recovered by hand, never by
@@ -85,8 +86,17 @@ func TestCleartextVaultTransportStaysOnLoopback(t *testing.T) {
 	if !ok || transport.Proxy != nil {
 		t.Fatal("a cleartext Vault request may consult a proxy")
 	}
-	if _, err := transport.DialContext(context.Background(), "tcp", "192.0.2.1:8200"); err == nil {
-		t.Fatal("a cleartext Vault request dialed a non-loopback address")
+	// Refused before any dial, and for that reason. The address is one that
+	// answers nobody, so without the guard the dial fails too, only later: any
+	// error at all would pass a transport that tried to reach it.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := transport.DialContext(ctx, "tcp", "192.0.2.1:8200")
+	if err == nil || !strings.Contains(err.Error(), "must resolve to loopback") {
+		t.Fatalf("a cleartext dial of a non-loopback address = %v, want the loopback refusal", err)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the refusal waited on a dial instead of preceding it")
 	}
 	if secure := custodyTransport(false).(*http.Transport); secure.DialContext == nil {
 		t.Fatal("the HTTPS transport lost its dialer")

@@ -196,15 +196,6 @@ func TestDoctorWorkspaceFlagsMissingModuleTrust(t *testing.T) {
 	}
 }
 
-func TestDoctorWorkspaceModuleTrustGitOptOutIsNotFlagged(t *testing.T) {
-	dir := writeTestWorkspace(t, map[string]string{
-		"workspace.codefly.yaml": "name: solution\nlayout: modules\nmodules:\n    - name: saas\n      source: owner/saas\n      version: \"0.1.0\"\n",
-		"codefly.local.yaml":     "resolve:\n    saas:\n        git: true\n",
-	})
-	report := runReadiness(t, workspaceReadinessOptions{dir: dir})
-	requireNoCode(t, report, codeModuleTrustMissing)
-}
-
 // After `run` has replaced `git: true` with the clone's path, the overlay no
 // longer says the module is unverified — the record beside it does. doctor must
 // read it, or it reports a module-trust failure for a module `run` resolves

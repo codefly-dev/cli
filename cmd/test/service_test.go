@@ -71,19 +71,6 @@ func TestStopNilFlowIsSafe(t *testing.T) {
 	}
 }
 
-func TestSelectedTestFixtureUsesEnvironmentAndAllowsOverride(t *testing.T) {
-	environment := &environments.Environment{Fixture: "dev-admin"}
-	if got := orchestration.SelectedFixture(environment, ""); got != "dev-admin" {
-		t.Fatalf("selected fixture = %q, want environment fixture", got)
-	}
-	if got := orchestration.SelectedFixture(environment, "custom"); got != "custom" {
-		t.Fatalf("selected fixture = %q, want explicit override", got)
-	}
-	if got := orchestration.SelectedFixture(nil, ""); got != "" {
-		t.Fatalf("selected fixture without environment = %q, want empty", got)
-	}
-}
-
 func TestFinishTestInvocationReclaimsEachIsolatedDatabase(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

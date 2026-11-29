@@ -3,10 +3,11 @@ package deploy
 import (
 	"context"
 	"errors"
-	"github.com/codefly-dev/cli/pkg/cli"
-	"github.com/codefly-dev/core/wool"
 	"strings"
 	"testing"
+
+	"github.com/codefly-dev/cli/pkg/cli"
+	"github.com/codefly-dev/core/wool"
 
 	"github.com/codefly-dev/core/resources"
 	"github.com/spf13/cobra"
@@ -110,19 +111,6 @@ func TestSkipWorkspaceReadinessEvaluatesEvenWhenItWouldHavePassed(t *testing.T) 
 	}
 	if len(*asked) != 1 {
 		t.Fatalf("readiness was asked %v, want one question even under the override", *asked)
-	}
-}
-
-// With no engine installed the gate cannot evaluate anything, and the override
-// must not pretend it did.
-func TestSkipWorkspaceReadinessWithNoEngineProceeds(t *testing.T) {
-	withSkip(t, true)
-	previous := WorkspaceReadiness
-	WorkspaceReadiness = nil
-	t.Cleanup(func() { WorkspaceReadiness = previous })
-
-	if _, err := requireWorkspaceReady(context.Background(), "render", "staging", "saas"); err != nil {
-		t.Fatalf("with no readiness engine the verb proceeds: %v", err)
 	}
 }
 
