@@ -188,11 +188,20 @@ func provenanceOf(archive string) (vendorProvenancePackage, bool, error) {
 }
 
 // repositoryKey reduces a repository spelling (https://host/owner/repo.git,
-// owner/repo) to owner/repo, lowercased, so a provenance URL meets a module
-// reference's source.
+// git@host:owner/repo.git, owner/repo) to owner/repo, lowercased, so a
+// provenance URL meets a module reference's source.
+//
+// The scp form separates the host from the path with a colon, not a slash.
+// Split on slashes alone it kept "git@host:owner" as the owner, matched no
+// module, and the archive it described went unchecked with no finding.
 func repositoryKey(repository string) string {
 	key := strings.TrimSuffix(strings.TrimRight(strings.ToLower(strings.TrimSpace(repository)), "/"), ".git")
-	parts := strings.Split(key, "/")
+	if !strings.Contains(key, "://") {
+		if host, path, scp := strings.Cut(key, ":"); scp && !strings.Contains(host, "/") {
+			key = path
+		}
+	}
+	parts := strings.Split(strings.Trim(key, "/"), "/")
 	if len(parts) < 2 {
 		return key
 	}
