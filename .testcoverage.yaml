@@ -13,7 +13,11 @@ threshold:
 
   package: 0
 
-  total: 0
+  # A floor a few points under what the gate measures (69.9% on #1410's run
+  # 46100840378, 2026-11-28), so a change that drops a tested area fails here.
+  # At 0 nothing could fail it. Raise it as the measured number rises; it is a
+  # ratchet, not a target.
+  total: 65
 
 # Holds regexp rules which will override thresholds for matched files or packages using their paths.
 #
