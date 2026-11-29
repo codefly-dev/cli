@@ -233,7 +233,7 @@ record for which agents this affects and what remains unqualified.
 
 `.github/workflows/container-recovery-native.yml` qualifies the path on every
 change: it rebuilds every row that reaches a container through a Core companion
-— `service-go`, `service-go-grpc`, `service-rust`, `service-nextjs` and
+— `service-go`, `service-go-grpc`, `service-nextjs` and
 `service-python-fastapi` — against the Core this checkout pins and requires the
 projected identity back verbatim in the `codefly-container-recovery-scope`
 header, retaining each log as an artifact. The matrix cannot quietly shrink

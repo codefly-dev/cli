@@ -35,19 +35,16 @@ jobs:
         include:
           - agent: go
             repository: service-go
-            ref: c77770bcfad2478a8add9890f102a92f8000586d
+            ref: e4b368b0f7f1ff8a4d43e4782aa29ebe0b1c4f2a
           - agent: go-grpc
             repository: service-go-grpc
-            ref: 84345bd4d21de20b5c9d9592458c19ef75d0afc7
-          - agent: rust
-            repository: service-rust
-            ref: 14ca465eb7ac78400497e8f6475b84f3f01ed587
+            ref: 8fba872b6826ac5c44225907234194e7f7dd3ee9
           - agent: nextjs
             repository: service-nextjs
-            ref: 0f2173300c398be19358993770e273d929b40c23
+            ref: 43c2fbb6d29f2042043a2ab6024087925c43d5e2
           - agent: python-fastapi
             repository: service-python-fastapi
-            ref: 39395b622febe9630098abe82ba79ad736f00fb7
+            ref: b3c65702c8cab01fdd4c445cd3ed72640ca2cc90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
