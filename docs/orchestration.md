@@ -98,8 +98,11 @@ consequences are worth knowing when changing this code:
 - Barriers that stop the playbook (`--load-only`, `--init-only`) wait for *every*
   root to reach them; stopping at the first would leave the others unstarted.
 
-`--stand-alone` and `--exclude-root` carve the origin out of its own graph, so
-the run command rejects them alongside more than one root.
+`--stand-alone` carves the origin out of its own graph, so the run command
+rejects it alongside more than one root. `--exclude-root` leaves out the origin
+alone, the first service named: the services named after it are still roots the
+run starts, which is how a dependency session (the SDK's `WithCoRoots`) starts a
+service its journey needs and nobody's closure reaches.
 
 ### Module closure
 
@@ -969,8 +972,8 @@ The `StateManager` tracks shared state across services during orchestration:
 
 ```go
 type StateManager struct {
-    endpoints       map[string][]*basev0.Endpoint
-    networkMappings map[string][]*basev0.NetworkMapping
+    endpoints       map[string][]*basev1.Endpoint
+    networkMappings map[string][]*basev1.NetworkMapping
     configurationManager *providers.Manager
     dependencies         *architecture.ServiceDependencies
 }
@@ -1129,6 +1132,8 @@ not hold (`*ReadinessFailure`: service, endpoint, predicate, last error).
 it preserves the last complete diagnosis, retries with exponential backoff (150ms up
 to 5s), and stops on the caller's deadline. `codefly run service` and `codefly run
 solution` apply a five-minute deadline by default; `--readiness-timeout` changes it.
+When the service command reaches this deadline, it reports the stack timeout and the last
+pending readiness requirement. In-flight image builds and startup operations are canceled.
 `Flow.Ready(ctx)` remains the bool projection for one-shot status surfaces.
 
 A run is ready when every one of these holds:
@@ -1306,6 +1311,32 @@ no runtime to stop; `Stop()` returns immediately for them.
 - **Partial failures:** Every manager is torn down during `Flow.Stop()`, including ones a partial `InitManagers()` created but never started. Errors are collected via `go-multierror` and returned together; a resource the teardown budget forced is additionally narrated through the flow's `OutputSink`, since it may still be running and some callers discard the returned error.
 - **Init failure:** If `Init` returns a non-READY status, the output manager marks the result as failing, triggering a pause and retry from the Load phase.
 
+## Shared run server preflight
+
+Some store agents run ONE server for a whole run and attach every service of
+that agent to it; the server is recorded on the run's directory by the agent
+that started it and read back by the others. Two versions of such an agent in
+one run are two readers of one record: service-postgres 0.0.150 and 0.0.152
+write it differently, so the second store to initialize refused the server the
+first one started (`held by pid N, which this run did not start`).
+
+`InitManagers` (and `Extend`) therefore refuses a run whose services would
+share a server at more than one version of its agent
+(`pkg/orchestration/shared_run_server.go`), before any agent is spawned, and
+once more when every `free` service has its concrete backend. The refusal names
+each service and its version, the server they share, and the line that
+converges them — an [`agent-overrides`](commands.md#moving-the-agent-version-of-composed-services)
+entry, or the same pin in each module. Services bound to a remote environment
+and services outside the run set are not judged.
+
+The agents concerned are the short `runServerAgents` list, by agent reference
+and by the runtime contexts in which they share: `codefly.dev/postgres` under
+`nix`. `codefly.dev/redis`, `codefly.dev/clickhouse` and
+`codefly.dev/object-storage` keep a server per service and are not listed; add
+an agent only when it shares one. `codefly doctor workspace` reports the same
+condition as the warning `shared_server_agent_versions`: it has no run to ask
+which services start together, or in which context.
+
 ## Validation capability preflight
 
 Lint, native compile and test inspect the origin agent's authoritative validation
@@ -1417,6 +1448,19 @@ nothing: the kernel, or the caller, already chose. An unreadable ledger is set
 aside as `claims.json.corrupt-<time>` with a warning; a ledger that cannot be
 used leaves the run on its derived ports, which the guard below still checks.
 
+A chosen port is also held. Claiming a port, or probing for a temporary one,
+only writes the choice down, and every agent the run starts serves its own gRPC
+on a loopback port the kernel assigns — a range that overlaps the derived ports
+and is the whole of the temporary ones — so a chosen port nothing bound was
+handed to another service's agent of the same run before its own service bound
+it. The run listens on each chosen port, on both loopback families, from the
+choice until that service's first Init, where the port guard and the agent take
+it over; a stopping run releases the rest. Between that Init and the service's
+own bind the port is free again: the hand-over is narrowed to one service's
+start, not closed. A consumer that dials a producer before the producer
+initializes connects to the reservation and is not answered, where it used to be
+refused (`pkg/orchestration/local_port_reservations.go`).
+
 A routed module ordered after the hop — one that calls through it is — has
 loaded but not initialized when the hop starts. The snapshot routes it at the
 address its own Init will be proposed, the claimed address above, and that
@@ -1463,9 +1507,9 @@ reader supplies one document merged from every composed module's fragment using
 Authority's fixture-composition library. This includes modules inside the workspace
 and foreign modules. Doctor, CI and run planning use that reader; a single module's
 resolved default does not substitute for the full merge. The document is schema
-v2: it states installations (and who is seated on their roles) and stand-in
-modules, and grants no organisation role anything. A fragment still stating
-schema v1 or a `roles` section is refused by the library's own sentence, naming
+v1: it states installations (and who is seated on their roles) and stand-in
+modules, and grants no organisation role anything. A fragment stating
+a `roles` section or an unknown schema is refused by the library's own sentence, naming
 the fragment. Duplicate installations or stand-in modules fail the merge even
 when their source documents are identical.
 Other workspace groups retain Core's ordinary provider ambiguity rules.

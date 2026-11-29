@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	builderv0 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v0"
+	builderv1 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v1"
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/wool"
 )
@@ -20,13 +20,8 @@ const (
 	buildRecipeSourceDir  = "builder"
 	buildRecipeArchiveDir = "build-recipes"
 	buildRecipeManifest   = "recipe.codefly.json"
-	// buildRecipeSchema is v2 because the manifest now carries the recipe build
-	// instructions (image, paths, target, platforms, and build-args) alongside
-	// the file digests. v1 recorded only the file digests, so a consumer had the
-	// vendored Dockerfile but not the build-args the image was built with — a
-	// FRONTEND_SKIN_RUNTIME=1 dropped from the durable recipe rebuilds a different
-	// image than the one that shipped.
-	buildRecipeSchema = "codefly.dev/build-recipe/v2"
+	// The current manifest records build instructions alongside file digests.
+	buildRecipeSchema = "codefly.dev/build-recipe/v1"
 )
 
 // BuildRecipe records which agent produced a service's build recipe, the exact
@@ -40,9 +35,8 @@ type BuildRecipe struct {
 	Version   string `json:"version"`
 	// Recipes carries the build instructions per image. It is absent for a legacy
 	// in-agent build (the agent built in-process and emitted no plan): such an
-	// archive is schema v2 but has only file digests, exactly like v1. A consumer
-	// gates on this field's presence, not on the schema version, to decide whether
-	// it can rebuild from the recipe rather than only inspect the vendored files.
+	// archive has only file digests. Consumers need this field to rebuild an
+	// image from the archived recipe.
 	Recipes []RecipeSpec      `json:"recipes,omitempty"`
 	Files   map[string]string `json:"files"`
 }
@@ -72,7 +66,7 @@ const redactedBuildArgValue = "****"
 
 // recipeSpecs projects the emitted build plan's recipes into their durable
 // manifest form.
-func recipeSpecs(plan *builderv0.DockerBuildPlan) []RecipeSpec {
+func recipeSpecs(plan *builderv1.DockerBuildPlan) []RecipeSpec {
 	recipes := plan.GetRecipes()
 	if len(recipes) == 0 {
 		return nil
@@ -122,7 +116,7 @@ func durableBuildArgs(args map[string]string) map[string]string {
 // is re-rendered per agent version. The archive preserves the recipe per
 // producing agent version so a consumer can inspect and rebuild the exact recipe
 // that shipped an image even after the live tree moved on.
-func recordBuildRecipe(ctx context.Context, service *resources.Service, root string, plan *builderv0.DockerBuildPlan) error {
+func recordBuildRecipe(ctx context.Context, service *resources.Service, root string, plan *builderv1.DockerBuildPlan) error {
 	w := wool.Get(ctx).In("recordBuildRecipe", wool.NameField(service.Name))
 	source := filepath.Join(root, buildRecipeSourceDir)
 	info, err := os.Stat(source)

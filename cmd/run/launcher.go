@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 
@@ -31,7 +32,7 @@ import (
 	runfixture "github.com/codefly-dev/cli/pkg/run/fixture"
 	"github.com/codefly-dev/cli/pkg/run/identity"
 	"github.com/codefly-dev/cli/pkg/solutionrun"
-	basev0 "github.com/codefly-dev/core/generated/go/codefly/base/v0"
+	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/wool"
 )
@@ -117,13 +118,19 @@ type launcher struct {
 	waiters   map[string]*deliveryWaiter
 }
 
+// loadDeveloperKey reads the developer key a run delivers with; a test hands
+// its own instead of the machine's keychain.
+var loadDeveloperKey = signing.LoadDeveloperKey
+
 var (
 	launcherMu     sync.Mutex
 	launcherActive *launcher
 )
 
 // attachLauncher wires the run as the composition's cluster when its
-// environment declares a host and the run is native. It is a no-op otherwise.
+// environment declares a host, on every backend: the host reads the same
+// federation keys and anchors whether its process starts on the machine, in a
+// nix shell or in a container. It is a no-op otherwise.
 func attachLauncher(ctx context.Context, flow *orchestration.Flow, workspace *resources.Workspace, env *environments.Environment, fixture string) error {
 	launcherMu.Lock()
 	defer launcherMu.Unlock()
@@ -131,7 +138,7 @@ func attachLauncher(ctx context.Context, flow *orchestration.Flow, workspace *re
 		launcherActive.close()
 		launcherActive = nil
 	}
-	cluster, err := newNativeLauncher(ctx, flow, workspace, env, runtimeContext, fixture)
+	cluster, err := newNativeLauncher(ctx, flow, workspace, env, fixture)
 	if err != nil {
 		return err
 	}
@@ -142,16 +149,26 @@ func attachLauncher(ctx context.Context, flow *orchestration.Flow, workspace *re
 // AttachNativeLauncher gives test entry points the same native authority
 // admission as run, with explicit configuration and flow-owned teardown.
 // Call after InitManagers determines whether this test starts any service.
-func AttachNativeLauncher(ctx context.Context, flow *orchestration.Flow, workspace *resources.Workspace, env *environments.Environment, selectedRuntime, fixture string) error {
+func AttachNativeLauncher(ctx context.Context, flow *orchestration.Flow, workspace *resources.Workspace, env *environments.Environment, fixture string) error {
 	if len(flow.LocalAuthorityServices()) == 0 {
 		return nil
 	}
-	_, err := newNativeLauncher(ctx, flow, workspace, env, selectedRuntime, fixture)
+	_, err := newNativeLauncher(ctx, flow, workspace, env, fixture)
 	return err
 }
 
-func newNativeLauncher(ctx context.Context, flow *orchestration.Flow, workspace *resources.Workspace, env *environments.Environment, selectedRuntime, fixture string) (*launcher, error) {
-	if env == nil || env.Host == nil || selectedRuntime == resources.RuntimeContextContainer {
+func launcherStateDir(workspace, environment, scope string) string {
+	base := filepath.Join(workspace, ".codefly", "run", environment)
+	if scope == "" {
+		return base
+	}
+	// SDK compositions may overlap in one checkout. Each scope owns its
+	// issuer projections, delivery state and staged frontends.
+	return filepath.Join(base, "scopes", fmt.Sprintf("%x", sha256.Sum256([]byte(scope))))
+}
+
+func newNativeLauncher(ctx context.Context, flow *orchestration.Flow, workspace *resources.Workspace, env *environments.Environment, fixture string) (*launcher, error) {
+	if env == nil || env.Host == nil {
 		return nil, nil
 	}
 	w := wool.Get(ctx).In("launcher")
@@ -162,11 +179,11 @@ func newNativeLauncher(ctx context.Context, flow *orchestration.Flow, workspace 
 	if err != nil {
 		return nil, err
 	}
-	signer, err := signing.LoadDeveloperKey()
+	signer, err := loadDeveloperKey()
 	if err != nil {
-		return nil, fmt.Errorf("a native run delivers with the developer key, and none is held: %w", err)
+		return nil, fmt.Errorf("a run of an environment with a host delivers with the developer key, and none is held: %w", err)
 	}
-	stateDir := filepath.Join(workspace.Dir(), ".codefly", "run", env.Name)
+	stateDir := launcherStateDir(workspace.Dir(), env.Name, env.NamingScope)
 	launcherIdentity, err := identity.Start(env.Host.TrustDomain, env.Host.Audience, stateDir)
 	if err != nil {
 		return nil, err
@@ -396,8 +413,8 @@ func (cluster *launcher) runtimeOverrides(service *resources.Service) map[string
 // renderOwnedGroups projects the authority a cell's render would project for
 // a service that declares module-authority: its mesh principal, the host's
 // audiences and the internal token the gateway verifies.
-func (cluster *launcher) renderOwnedGroups(ctx context.Context, service *resources.Service) ([]*basev0.Configuration, error) {
-	var out []*basev0.Configuration
+func (cluster *launcher) renderOwnedGroups(ctx context.Context, service *resources.Service) ([]*basev1.Configuration, error) {
+	var out []*basev1.Configuration
 	// The delivery host turns its surface on from its federation keys, which
 	// a cell's composition declares for the environment and this run derives
 	// from the host block: handed last, so they settle over what the host's
@@ -427,13 +444,13 @@ func (cluster *launcher) renderOwnedGroups(ctx context.Context, service *resourc
 	if err != nil {
 		return nil, err
 	}
-	authority := &basev0.ConfigurationInformation{Name: environments.ModuleAuthorityConfiguration, ConfigurationValues: []*basev0.ConfigurationValue{
+	authority := &basev1.ConfigurationInformation{Name: environments.ModuleAuthorityConfiguration, ConfigurationValues: []*basev1.ConfigurationValue{
 		{Key: "PRINCIPAL", Value: identity.Workload(cluster.env.Host.TrustDomain).Unique()},
 		{Key: "AUDIENCE", Value: cluster.env.Host.ModuleAudience},
 		{Key: "PROJECTION_AUDIENCE", Value: cluster.env.Host.Audience},
 		{Key: "INTERNAL_TOKEN", Value: token, Secret: true},
 	}}
-	return append(out, &basev0.Configuration{Origin: resources.ConfigurationWorkspace, Infos: []*basev0.ConfigurationInformation{authority}}), nil
+	return append(out, &basev1.Configuration{Origin: resources.ConfigurationWorkspace, Infos: []*basev1.ConfigurationInformation{authority}}), nil
 }
 
 // artifactCacheGroup is the artifact-cache group a native run hands a service
@@ -441,15 +458,15 @@ func (cluster *launcher) renderOwnedGroups(ctx context.Context, service *resourc
 // the read-only source a host's native bundle adapter reads a frontend bundle
 // from by the digest the manifest names. A cell's render projects nothing for
 // the group, so the value exists in a local run alone.
-func artifactCacheGroup(workspaceDir string) (*basev0.Configuration, error) {
+func artifactCacheGroup(workspaceDir string) (*basev1.Configuration, error) {
 	// Created here, since the host opens the root read-only when it starts,
 	// before the first bundle is retained in it.
 	root, err := composition.EnsureArtifactCacheDir(workspaceDir)
 	if err != nil {
 		return nil, fmt.Errorf("prepare the artifact cache of %s: %w", workspaceDir, err)
 	}
-	return &basev0.Configuration{Origin: resources.ConfigurationWorkspace, Infos: []*basev0.ConfigurationInformation{{
-		Name: environments.ArtifactCacheConfiguration, ConfigurationValues: []*basev0.ConfigurationValue{{Key: environments.ArtifactCacheRootKey, Value: root}},
+	return &basev1.Configuration{Origin: resources.ConfigurationWorkspace, Infos: []*basev1.ConfigurationInformation{{
+		Name: environments.ArtifactCacheConfiguration, ConfigurationValues: []*basev1.ConfigurationValue{{Key: environments.ArtifactCacheRootKey, Value: root}},
 	}}}, nil
 }
 
@@ -475,16 +492,18 @@ func (cluster *launcher) frontendBundle(ctx context.Context, module *resources.M
 			digest, _, retainErr := composition.RetainCanonicalArchive(ctx, workspaceDir, root)
 			return digest, retainErr
 		},
-		Retained: func(digest string) bool {
-			info, statErr := os.Stat(filepath.Join(composition.ArtifactCacheDir(workspaceDir), strings.TrimPrefix(digest, "sha256:")))
-			return statErr == nil && info.Mode().IsRegular()
-		},
+		Retained: cluster.frontendRetained,
 	}
 	digest, err := build.Bundle(ctx, module)
 	if err != nil {
 		return nil, err
 	}
 	return &solutionhost.FrontendPayload{Artifact: gitops.FrontendArtifactName, Digest: solutionhost.PayloadDigest(digest), MediaType: composition.CanonicalArchiveMediaType}, nil
+}
+
+func (cluster *launcher) frontendRetained(digest string) bool {
+	info, err := os.Stat(filepath.Join(composition.ArtifactCacheDir(cluster.composed().Dir()), strings.TrimPrefix(digest, "sha256:")))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // internalToken is the value module-authority/INTERNAL_TOKEN aliases in a

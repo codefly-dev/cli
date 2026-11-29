@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	usagecontract "github.com/codefly-dev/core/contracts/usage"
-	basev0 "github.com/codefly-dev/core/generated/go/codefly/base/v0"
+	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 )
 
 // The contract an agent would advertise: core's own accepted fixture, so
@@ -27,28 +27,28 @@ func advertised(t *testing.T) string {
 	return ""
 }
 
-func consumer(state basev0.SemanticIndexState) *basev0.SemanticIndex {
-	at := func(path string, line int32) *basev0.SemanticLocation {
-		return &basev0.SemanticLocation{Path: path, StartLine: line, StartColumn: 9}
+func consumer(state basev1.SemanticIndexState) *basev1.SemanticIndex {
+	at := func(path string, line int32) *basev1.SemanticLocation {
+		return &basev1.SemanticLocation{Path: path, StartLine: line, StartColumn: 9}
 	}
-	return &basev0.SemanticIndex{
+	return &basev1.SemanticIndex{
 		State:              state,
 		FileCallsProjected: true,
 		Languages:          []string{"go"},
-		Files: []*basev0.SemanticFile{
+		Files: []*basev1.SemanticFile{
 			{Path: "store/open.go", Language: "go", Imports: []string{"database/sql"}},
 			{Path: "store/clean.go", Language: "go", Imports: []string{"context"}},
 		},
-		Symbols: []*basev0.SemanticSymbol{{
+		Symbols: []*basev1.SemanticSymbol{{
 			Name: "Open", Location: at("store/open.go", 8),
-			Calls: []*basev0.SemanticUse{{Name: "sql.Open", Location: at("store/open.go", 12)}},
+			Calls: []*basev1.SemanticUse{{Name: "sql.Open", Location: at("store/open.go", 12)}},
 		}},
 	}
 }
 
 func TestCheckReportsAViolationInTheOwnersWords(t *testing.T) {
 	sources := []Source{{Owner: "codefly.dev/store:1.5.0", Through: "dependency backend/store", Document: advertised(t)}}
-	report, err := Check("backend/api", sources, consumer(basev0.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE))
+	report, err := Check("backend/api", sources, consumer(basev1.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestCheckReportsAViolationInTheOwnersWords(t *testing.T) {
 
 func TestACleanServiceSaysSoAndAnUninspectedOneDoesNot(t *testing.T) {
 	sources := []Source{{Owner: "codefly.dev/store:1.5.0", Through: "its own agent", Document: advertised(t)}}
-	clean := consumer(basev0.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE)
+	clean := consumer(basev1.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE)
 	clean.Symbols = nil
 	report, err := Check("backend/api", sources, clean)
 	if err != nil {
@@ -105,9 +105,9 @@ func TestACleanServiceSaysSoAndAnUninspectedOneDoesNot(t *testing.T) {
 		t.Fatalf("got %+v\n%s", report, rendered.String())
 	}
 
-	degraded := consumer(basev0.SemanticIndexState_SEMANTIC_INDEX_STATE_DEGRADED)
+	degraded := consumer(basev1.SemanticIndexState_SEMANTIC_INDEX_STATE_DEGRADED)
 	degraded.Symbols = nil
-	degraded.Issues = []*basev0.SemanticIssue{{Path: "store/broken.go", Message: "syntax error"}}
+	degraded.Issues = []*basev1.SemanticIssue{{Path: "store/broken.go", Message: "syntax error"}}
 	report, err = Check("backend/api", sources, degraded)
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestNoContractIsSaidPlainly(t *testing.T) {
 // set is not an empty one.
 func TestAnUnreadableContractFailsTheCheckNamingItsOwner(t *testing.T) {
 	sources := []Source{{Owner: "codefly.dev/store:1.5.0", Document: "schema: codefly/usage/v9\n"}}
-	_, err := Check("backend/api", sources, consumer(basev0.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE))
+	_, err := Check("backend/api", sources, consumer(basev1.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE))
 	if err == nil || !strings.Contains(err.Error(), "usage contract of codefly.dev/store:1.5.0") {
 		t.Fatalf("got %v", err)
 	}
@@ -153,9 +153,9 @@ func TestAnUnreadableContractFailsTheCheckNamingItsOwner(t *testing.T) {
 // them, a partial report included.
 func TestTheCommandFailsOnAViolationAndOnAnIncompleteCheck(t *testing.T) {
 	contract := []Source{{Owner: "codefly.dev/store:1.5.0", Through: "its own agent", Document: advertised(t)}}
-	complete := basev0.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE
-	degraded := basev0.SemanticIndexState_SEMANTIC_INDEX_STATE_DEGRADED
-	clean := func(state basev0.SemanticIndexState) *basev0.SemanticIndex {
+	complete := basev1.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE
+	degraded := basev1.SemanticIndexState_SEMANTIC_INDEX_STATE_DEGRADED
+	clean := func(state basev1.SemanticIndexState) *basev1.SemanticIndex {
 		index := consumer(state)
 		index.Symbols = nil
 		return index
@@ -167,16 +167,16 @@ func TestTheCommandFailsOnAViolationAndOnAnIncompleteCheck(t *testing.T) {
 	// A service in a language no clause of the contract names.
 	otherLanguage := clean(degraded)
 	otherLanguage.Languages = []string{"rust"}
-	otherLanguage.Files = []*basev0.SemanticFile{{Path: "src/lib.rs", Language: "rust"}}
-	unknownLanguage := &basev0.SemanticIndex{State: degraded}
-	unreadFile := &basev0.SemanticIndex{
+	otherLanguage.Files = []*basev1.SemanticFile{{Path: "src/lib.rs", Language: "rust"}}
+	unknownLanguage := &basev1.SemanticIndex{State: degraded}
+	unreadFile := &basev1.SemanticIndex{
 		State: degraded, Languages: otherLanguage.Languages, Files: otherLanguage.Files,
-		Issues: []*basev0.SemanticIssue{{Path: "unread.go", Message: "file too large"}},
+		Issues: []*basev1.SemanticIssue{{Path: "unread.go", Message: "file too large"}},
 	}
 
 	for name, c := range map[string]struct {
 		sources []Source
-		index   *basev0.SemanticIndex
+		index   *basev1.SemanticIndex
 		fails   string // "" passes
 		shows   string
 	}{

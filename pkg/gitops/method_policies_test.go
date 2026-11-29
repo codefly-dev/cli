@@ -77,7 +77,7 @@ func policyPackage(t *testing.T, tamper bool) string {
 		set = append(set, 0)
 	}
 	sum := sha256.Sum256(set)
-	pkg := `schema: codefly/module-package/v2
+	pkg := `schema: codefly/module-package/v1
 kind: module-package
 id: codefly/console
 version: 0.1.0
@@ -95,7 +95,7 @@ services:
         path: contracts/api/api/grpc/contract.binpb
         digest: sha256:` + hex.EncodeToString(sum[:]) + `
 contracts:
-  composition: ">=2.0.0 <3.0.0"
+  composition: ">=1.0.0 <2.0.0"
 `
 	if err := os.WriteFile(filepath.Join(dir, "module.package.codefly.yaml"), []byte(pkg), 0o644); err != nil {
 		t.Fatal(err)
@@ -228,7 +228,7 @@ func routePackage(t *testing.T, document string) string {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256([]byte(document))
-	pkg := `schema: codefly/module-package/v2
+	pkg := `schema: codefly/module-package/v1
 kind: module-package
 id: northwind/model
 version: 0.1.0
@@ -246,7 +246,7 @@ services:
         path: contracts/api/model/rest/openapi.json
         digest: sha256:` + hex.EncodeToString(sum[:]) + `
 contracts:
-  composition: ">=2.0.0 <3.0.0"
+  composition: ">=1.0.0 <2.0.0"
 `
 	if err := os.WriteFile(filepath.Join(dir, "module.package.codefly.yaml"), []byte(pkg), 0o644); err != nil {
 		t.Fatal(err)

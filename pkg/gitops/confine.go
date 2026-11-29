@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/codefly-dev/cli/internal/atomicdir"
 	"github.com/google/uuid"
 
 	"github.com/codefly-dev/core/resources/names"
@@ -473,5 +474,5 @@ func exchangeDirectoriesInRoot(root *os.Root, left, right string) error {
 		return err
 	}
 	defer rightParent.Close()
-	return exchangeDirectoriesAt(leftParent, filepath.Base(left), rightParent, filepath.Base(right))
+	return atomicdir.ExchangeAt(leftParent, filepath.Base(left), rightParent, filepath.Base(right))
 }

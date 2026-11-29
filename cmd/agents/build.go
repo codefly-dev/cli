@@ -16,12 +16,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/codefly-dev/core/localsource"
+
 	"github.com/blang/semver"
 	"github.com/codefly-dev/cli/cmd/common"
 	"github.com/codefly-dev/cli/pkg/cli"
 	"github.com/codefly-dev/cli/pkg/monorepo"
 	"github.com/codefly-dev/cli/pkg/sourceworkspace"
-	builderv0 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v0"
+	"github.com/codefly-dev/core/agents/manager"
+	builderv1 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v1"
 	"github.com/codefly-dev/core/resources"
 	"github.com/spf13/cobra"
 	"golang.org/x/sync/errgroup"
@@ -230,7 +233,7 @@ func buildAllAgents(ctx context.Context, root string, opts buildOptions) error {
 // discoverBuildableAgents reads each directory's manifest and sorts the
 // agents into buildable and quarantined; a directory without a manifest is
 // not an agent, and an unreadable manifest is a discovery failure.
-func discoverBuildableAgents(dirs []string) (agents []string, quarantined []quarantinedAgent, discoveryFailures []error) {
+func discoverBuildableAgents(dirs []string) (agents []buildableAgent, quarantined []quarantinedAgent, discoveryFailures []error) {
 	for _, dir := range dirs {
 		name := filepath.Base(dir)
 		yamlPath := filepath.Join(dir, "agent.codefly.yaml")
@@ -255,7 +258,7 @@ func discoverBuildableAgents(dirs []string) (agents []string, quarantined []quar
 			quarantined = append(quarantined, quarantinedAgent{name: name, reason: ag.QuarantineReason})
 			continue
 		}
-		agents = append(agents, dir)
+		agents = append(agents, buildableAgent{dir: dir, manifest: ag})
 	}
 	return agents, quarantined, discoveryFailures
 }
@@ -306,6 +309,78 @@ func summarizeAgentBuilds(results []*agentBuildResult, elapsed time.Duration) []
 	return failed
 }
 
+type buildableAgent struct {
+	dir      string
+	manifest agentYAML
+}
+
+// A source packager selected in the same build must be installed before
+// consumers attempt to load its executable. External packagers are loaded
+// through normal agent resolution.
+type agentBuildStep struct{ index, packager int }
+
+func agentBuildWaves(ctx context.Context, agents []buildableAgent) ([][]agentBuildStep, error) {
+	selection, err := localsource.FromEnv(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if selection != nil {
+		ctx = localsource.WithSelection(ctx, selection)
+	}
+	providers := make(map[string]int)
+	inputs := make([]string, len(agents))
+	for i, candidate := range agents {
+		dir, manifest := candidate.dir, candidate.manifest
+		if manifest.Kind == string(resources.ServiceAgent) {
+			id := manifest.Publisher + "/" + manifest.Name + ":" + manifest.Version
+			if previous, exists := providers[id]; exists {
+				return nil, fmt.Errorf("duplicate service agent %s in %s and %s", id, agents[previous].dir, dir)
+			}
+			providers[id] = i
+		}
+		if manifest.Source != nil && !isSelfHostedSourcePackager(&manifest) {
+			source, err := resources.ParseAgent(ctx, resources.ServiceAgent, strings.TrimSpace(manifest.Source.Agent))
+			if err != nil {
+				return nil, fmt.Errorf("parse source packager for %s: %w", dir, err)
+			}
+			if selection != nil {
+				if _, err := manager.ResolveLatest(ctx, source); err != nil {
+					return nil, fmt.Errorf("resolve source packager for %s: %w", dir, err)
+				}
+			}
+			inputs[i] = source.Publisher + "/" + source.Name + ":" + source.Version
+		}
+	}
+	var waves [][]agentBuildStep
+	done := make(map[int]bool)
+	for len(done) < len(agents) {
+		var wave []agentBuildStep
+		for i, input := range inputs {
+			provider, selected := providers[input]
+			if !selected {
+				provider = -1
+			}
+			if !done[i] && (provider < 0 || done[provider]) {
+				wave = append(wave, agentBuildStep{i, provider})
+			}
+		}
+		if len(wave) == 0 {
+			var cycle []string
+			for i, agent := range agents {
+				if !done[i] {
+					cycle = append(cycle, agent.dir)
+				}
+			}
+			return nil, fmt.Errorf("source packager dependency cycle prevents builds in %s", strings.Join(cycle, ", "))
+		}
+		for _, step := range wave {
+			done[step.index] = true
+		}
+		waves = append(waves, wave)
+	}
+	return waves, nil
+}
+
 func buildAgents(ctx context.Context, root string, dirs []string, opts buildOptions) error {
 	agents, quarantined, discoveryFailures := discoverBuildableAgents(dirs)
 	reportQuarantined(quarantined)
@@ -341,29 +416,40 @@ func buildAgents(ctx context.Context, root string, dirs []string, opts buildOpti
 	results := make([]*agentBuildResult, len(agents))
 	var completed atomic.Int64
 
-	started := time.Now()
-	g, groupCtx := errgroup.WithContext(ctx)
-	g.SetLimit(jobs)
-	for i := range agents {
-		if err := groupCtx.Err(); err != nil {
-			results[i] = &agentBuildResult{label: filepath.Base(agents[i]), dir: agents[i], err: err}
-			continue
-		}
-		g.Go(func() error {
-			log := &agentLogger{}
-			res := compileAgent(groupCtx, agents[i], log, opts.nativeOnly, false, nil)
-			results[i] = res
-			n := completed.Add(1)
-			if res.err != nil {
-				cli.Error("[%d/%d] %s ✗ %v", n, len(agents), res.label, res.err)
-				log.flush() // surface the buffered build output so failures are debuggable
-			} else {
-				cli.Info("[%d/%d] %s", n, len(agents), res.summary())
-			}
-			return nil
-		})
+	waves, err := agentBuildWaves(ctx, agents)
+	if err != nil {
+		return err
 	}
-	_ = g.Wait()
+	started := time.Now()
+	for _, wave := range waves {
+		g, groupCtx := errgroup.WithContext(ctx)
+		g.SetLimit(jobs)
+		for _, step := range wave {
+			i := step.index
+			if step.packager >= 0 && results[step.packager].err != nil {
+				results[i] = &agentBuildResult{label: filepath.Base(agents[i].dir), dir: agents[i].dir, err: fmt.Errorf("source packager %s failed to build", agents[step.packager].dir)}
+				continue
+			}
+			if err := groupCtx.Err(); err != nil {
+				results[i] = &agentBuildResult{label: filepath.Base(agents[i].dir), dir: agents[i].dir, err: err}
+				continue
+			}
+			g.Go(func() error {
+				log := &agentLogger{}
+				res := compileAgent(groupCtx, agents[i].dir, log, opts.nativeOnly, false, nil)
+				results[i] = res
+				n := completed.Add(1)
+				if res.err != nil {
+					cli.Error("[%d/%d] %s ✗ %v", n, len(agents), res.label, res.err)
+					log.flush() // surface the buffered build output so failures are debuggable
+				} else {
+					cli.Info("[%d/%d] %s", n, len(agents), res.summary())
+				}
+				return nil
+			})
+		}
+		_ = g.Wait()
+	}
 	elapsed := time.Since(started)
 
 	// Audits stay serialized after plugin-owned packaging. Builder.Package has
@@ -447,16 +533,18 @@ func (l *agentLogger) flush() {
 
 // agentBuildResult is the outcome of compiling one agent.
 type agentBuildResult struct {
-	label         string // source dir base name, used before the manifest is parsed
-	dir           string
-	ag            agentYAML
-	native        time.Duration
-	linux         time.Duration
-	linuxFailed   bool
-	linuxSkipped  bool
-	nativePath    string
-	containerPath string
-	err           error
+	label             string // source dir base name, used before the manifest is parsed
+	dir               string
+	ag                agentYAML
+	native            time.Duration
+	linux             time.Duration
+	linuxFailed       bool
+	linuxSkipped      bool
+	nativeArtifact    string
+	containerArtifact string
+	nativePath        string
+	containerPath     string
+	err               error
 }
 
 // summary is the one-line success digest, e.g. "go:0.0.7 ✓ darwin 8.7s · linux 3.6s".
@@ -498,6 +586,8 @@ func moduleGraphLine(prepared *sourceworkspace.Prepared, dir string, standalone 
 	return "module graph: pinned (go.mod)"
 }
 
+const goWorkOff = "off"
+
 // compileAgent asks the selected source plugin to package native and Linux
 // artifacts. It never selects a language command and never runs audit; callers
 // apply release policy to the separate Builder.Audit response. The returned
@@ -538,6 +628,23 @@ func compileAgent(ctx context.Context, dir string, log *agentLogger, nativeOnly,
 		}
 	}
 
+	if standaloneModuleGraph {
+		selection, selectionErr := localsource.FromEnv(ctx)
+		if selectionErr != nil {
+			res.err = selectionErr
+			return res
+		}
+		if selection != nil {
+			res.err = fmt.Errorf("standalone release qualification requires disabling local source selection")
+			return res
+		}
+	}
+	buildAgent := ag.identity()
+	inputs, err := manager.LocalBuildInputs(ctx, buildAgent, dir)
+	if err != nil {
+		res.err = err
+		return res
+	}
 	nativePath, containerPath, err := agentBuildPaths(ctx, &ag)
 	if err != nil {
 		res.err = err
@@ -591,22 +698,32 @@ func compileAgent(ctx context.Context, dir string, log *agentLogger, nativeOnly,
 	command.Dir = source.prepared.Dir
 	goWorkFile := source.prepared.GoWorkFile
 	if standaloneModuleGraph {
-		goWorkFile = "off"
+		goWorkFile = goWorkOff
 	}
 	log.Info("  %s", moduleGraphLine(source.prepared, dir, standaloneModuleGraph))
 	command.Env = agentBuildChildEnvironment(source.home, goWorkFile, append([]string{childCIEnv, childNoColorEnv}, source.childAgentSource()...)...)
-	response := &builderv0.PackageResponse{}
-	if err := runAgentSourceJSON(command, "Builder.Package", response); err != nil {
+	response := &builderv1.PackageResponse{}
+	if err = runAgentSourceJSON(command, "Builder.Package", response); err != nil {
 		res.err = err
 		return res
 	}
-	if response.GetState().GetState() != builderv0.PackageStatus_SUCCESS {
+	if response.GetState().GetState() != builderv1.PackageStatus_SUCCESS {
 		res.err = fmt.Errorf("Builder.Package failed: %s", response.GetState().GetMessage())
 		return res
 	}
-	if err := installAgentPackageArtifacts(response.GetArtifacts(), res); err != nil {
+	if err = installAgentPackageArtifacts(response.GetArtifacts(), res); err != nil {
 		res.err = err
 		return res
+	}
+	if err = manager.RecordLocalBuild(ctx, buildAgent, dir, res.nativePath, res.nativeArtifact, inputs); err != nil {
+		res.err = err
+		return res
+	}
+	if res.containerPath != "" {
+		if err = manager.RecordLocalBuild(ctx, buildAgent, dir, res.containerPath, res.containerArtifact, inputs); err != nil {
+			res.err = err
+			return res
+		}
 	}
 	elapsed := time.Since(started).Round(100 * time.Millisecond)
 	res.native = elapsed
@@ -622,22 +739,21 @@ func compileAgent(ctx context.Context, dir string, log *agentLogger, nativeOnly,
 	return res
 }
 
-func agentBuildPaths(ctx context.Context, manifest *agentYAML) (string, string, error) {
+func (manifest *agentYAML) identity() *resources.Agent {
 	kind := resources.AgentKind(manifest.Kind)
 	if kind == "" {
 		kind = resources.ServiceAgent
 	}
-	agent := &resources.Agent{Kind: kind, Publisher: manifest.Publisher, Name: manifest.Name, Version: manifest.Version}
+	return &resources.Agent{Kind: kind, Publisher: manifest.Publisher, Name: manifest.Name, Version: manifest.Version}
+}
+func agentBuildPaths(ctx context.Context, manifest *agentYAML) (string, string, error) {
+	agent := manifest.identity()
 	native, err := agent.Path(ctx)
 	if err != nil {
 		return "", "", err
 	}
-	registration, err := resources.AgentKindRegistrationFor(kind)
-	if err != nil {
-		return "", "", err
-	}
-	container := filepath.Join(resources.CodeflyHomeDir(), "containers", "agents", registration.InstallSubdirectory, manifest.Publisher, manifest.Name+"__"+manifest.Version)
-	return native, container, nil
+	container, err := agent.PathUnderBase(ctx, filepath.Join(resources.CodeflyHomeDir(), "containers"))
+	return native, container, err
 }
 
 // Self-hosting is an explicit declaration owned by the agent repository.
@@ -670,13 +786,20 @@ func prepareAgentPackager(ctx context.Context, root string, manifest *agentYAML,
 		return nil, "", err
 	}
 	privateHome := filepath.Join(temporary, "source-packager")
-	registration, err := resources.AgentKindRegistrationFor(agent.Kind)
+	inputs, err := manager.LocalBuildInputs(ctx, agent, root)
 	if err != nil {
 		return nil, "", err
 	}
-	seed := filepath.Join(privateHome, "agents", registration.InstallSubdirectory, agent.Publisher, agent.Name+"__"+agent.Version)
+	seed, err := agent.PathUnderBase(ctx, privateHome)
+	if err != nil {
+		return nil, "", err
+	}
+
 	if err = buildSourcePackager(ctx, source, seed, manifest.Source.Bootstrap); err != nil {
 		return nil, "", fmt.Errorf("bootstrap candidate source packager %s: %w", candidate.Source.Agent, err)
+	}
+	if err = manager.RecordLocalBuild(ctx, agent, root, seed, seed, inputs); err != nil {
+		return nil, "", err
 	}
 	prepared, err := sourceworkspace.PrepareWithAgent(ctx, source, agent)
 	return prepared, privateHome, err
@@ -741,7 +864,9 @@ func resolveAgentSource(ctx context.Context, root string, manifest *agentYAML) (
 			return "", nil, fmt.Errorf("source agent version %q is not canonical: %w", agent.Version, err)
 		}
 	}
-	return dir, agent, nil
+	// Go checks module membership against the working directory of the
+	// bootstrap process. Use the same physical path for it and the go.work.
+	return physicalDir, agent, nil
 }
 
 func buildSourcePackager(ctx context.Context, sourceDir, destination string, bootstrap []string) error {
@@ -765,7 +890,18 @@ func buildSourcePackager(ctx context.Context, sourceDir, destination string, boo
 	// #nosec G204 -- source.bootstrap explicitly authorizes a repository-owned build command.
 	command := exec.CommandContext(ctx, bootstrap[0], bootstrap[1:]...)
 	command.Dir = sourceDir
-	command.Env = agentBuildChildEnvironment(resources.CodeflyHomeDir(), "off",
+	goWork := goWorkOff
+	selection, err := localsource.FromEnv(ctx)
+	if err != nil {
+		return err
+	}
+	if selection != nil {
+		goWork, err = selection.GoWorkspace(ctx, sourceDir)
+		if err != nil {
+			return err
+		}
+	}
+	command.Env = agentBuildChildEnvironment(resources.CodeflyHomeDir(), goWork,
 		"CODEFLY_AGENT_OUTPUT="+temporaryPath,
 		"CODEFLY_AGENT_OS="+runtime.GOOS, "CODEFLY_AGENT_ARCH="+runtime.GOARCH)
 	output, err := command.CombinedOutput()
@@ -803,25 +939,27 @@ func resolveSourcePluginHome() string {
 	return resources.CodeflyHomeDir()
 }
 
-func installAgentPackageArtifacts(artifacts []*builderv0.PackageArtifact, result *agentBuildResult) error {
+func installAgentPackageArtifacts(artifacts []*builderv1.PackageArtifact, result *agentBuildResult) error {
 	installedNative := false
 	installedLinux := result.containerPath == ""
 	for _, artifact := range artifacts {
 		target := artifact.GetTarget().GetOs() + "/" + artifact.GetTarget().GetArchitecture()
 		destinations := []string{}
 		if target == runtime.GOOS+"/"+runtime.GOARCH {
-			if artifact.GetKind() == builderv0.PackageArtifact_EXECUTABLE {
+			if artifact.GetKind() == builderv1.PackageArtifact_EXECUTABLE {
 				destinations = append(destinations, result.nativePath)
+				result.nativeArtifact = artifact.GetPath()
 				installedNative = true
-			} else if artifact.GetKind() == builderv0.PackageArtifact_SBOM {
+			} else if artifact.GetKind() == builderv1.PackageArtifact_SBOM {
 				destinations = append(destinations, result.nativePath+".cdx.json")
 			}
 		}
 		if result.containerPath != "" && target == containerPlatform {
-			if artifact.GetKind() == builderv0.PackageArtifact_EXECUTABLE {
+			if artifact.GetKind() == builderv1.PackageArtifact_EXECUTABLE {
 				destinations = append(destinations, result.containerPath)
+				result.containerArtifact = artifact.GetPath()
 				installedLinux = true
-			} else if artifact.GetKind() == builderv0.PackageArtifact_SBOM {
+			} else if artifact.GetKind() == builderv1.PackageArtifact_SBOM {
 				destinations = append(destinations, result.containerPath+".cdx.json")
 			}
 		}
@@ -893,7 +1031,7 @@ func runAudit(ctx context.Context, dir string, ag *agentYAML, failOnVuln bool) e
 	return applyAgentAuditPolicy(dir, ag, res, failOnVuln)
 }
 
-func applyAgentAuditPolicy(dir string, ag *agentYAML, res *builderv0.AuditResponse, failOnVuln bool) error {
+func applyAgentAuditPolicy(dir string, ag *agentYAML, res *builderv1.AuditResponse, failOnVuln bool) error {
 	if res == nil {
 		return fmt.Errorf("Builder.Audit returned no response")
 	}
@@ -904,7 +1042,7 @@ func applyAgentAuditPolicy(dir string, ag *agentYAML, res *builderv0.AuditRespon
 	// Partition findings: suppressed (workspace policy), actionable
 	// (upstream has a patch), unpatched (upstream has no fix yet).
 	// --fail-on-vuln only blocks on actionable.
-	var actionable, unpatched, suppressed []*builderv0.AuditFinding
+	var actionable, unpatched, suppressed []*builderv1.AuditFinding
 	for _, f := range res.Findings {
 		if _, ok := suppressions[f.Id]; ok {
 			suppressed = append(suppressed, f)
@@ -955,8 +1093,8 @@ func applyAgentAuditPolicy(dir string, ag *agentYAML, res *builderv0.AuditRespon
 		// development without improving security.
 		var blockers int
 		for _, f := range actionable {
-			if f.Severity == builderv0.AuditFinding_HIGH ||
-				f.Severity == builderv0.AuditFinding_CRITICAL {
+			if f.Severity == builderv1.AuditFinding_HIGH ||
+				f.Severity == builderv1.AuditFinding_CRITICAL {
 				blockers++
 			}
 		}
@@ -971,7 +1109,7 @@ func applyAgentAuditPolicy(dir string, ag *agentYAML, res *builderv0.AuditRespon
 // runAgentSourceAudit adapts an agent repository into a normal Codefly source
 // resource and asks its selected plugin to perform Builder.Audit. No language
 // command or scanner is selected by the CLI.
-func runAgentSourceAudit(ctx context.Context, dir string, manifest *agentYAML) (*builderv0.AuditResponse, error) {
+func runAgentSourceAudit(ctx context.Context, dir string, manifest *agentYAML) (*builderv1.AuditResponse, error) {
 	prepared, err := prepareAgentSource(ctx, dir, manifest)
 	if err != nil {
 		return nil, err
@@ -996,13 +1134,13 @@ func agentSourceAuditCommand(ctx context.Context, executable, directory, home st
 	return command
 }
 
-func runPreparedAgentSourceAudit(ctx context.Context, prepared *sourceworkspace.Prepared, home string, additional ...string) (*builderv0.AuditResponse, error) {
+func runPreparedAgentSourceAudit(ctx context.Context, prepared *sourceworkspace.Prepared, home string, additional ...string) (*builderv1.AuditResponse, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("resolve Codefly executable: %w", err)
 	}
 	command := agentSourceAuditCommand(ctx, executable, prepared.Dir, home, additional...)
-	response := &builderv0.AuditResponse{}
+	response := &builderv1.AuditResponse{}
 	if err := runAgentSourceJSON(command, "Builder.Audit", response); err != nil {
 		return nil, err
 	}
@@ -1010,7 +1148,7 @@ func runPreparedAgentSourceAudit(ctx context.Context, prepared *sourceworkspace.
 		return nil, fmt.Errorf("Builder.Audit returned no status")
 	}
 	switch response.GetState().GetState() {
-	case builderv0.AuditStatus_CLEAN, builderv0.AuditStatus_FINDINGS:
+	case builderv1.AuditStatus_CLEAN, builderv1.AuditStatus_FINDINGS:
 		return response, nil
 	default:
 		return nil, fmt.Errorf("Builder.Audit failed: %s", response.GetState().GetMessage())
@@ -1049,15 +1187,15 @@ func loadSuppressions(dir string) map[string]struct{} {
 	}
 }
 
-func severityLabel(s builderv0.AuditFinding_Severity) string {
+func severityLabel(s builderv1.AuditFinding_Severity) string {
 	switch s {
-	case builderv0.AuditFinding_CRITICAL:
+	case builderv1.AuditFinding_CRITICAL:
 		return "CRITICAL"
-	case builderv0.AuditFinding_HIGH:
+	case builderv1.AuditFinding_HIGH:
 		return "HIGH"
-	case builderv0.AuditFinding_MEDIUM:
+	case builderv1.AuditFinding_MEDIUM:
 		return "MEDIUM"
-	case builderv0.AuditFinding_LOW:
+	case builderv1.AuditFinding_LOW:
 		return "LOW"
 	default:
 		return "UNKNOWN"

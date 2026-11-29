@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codefly-dev/cli/pkg/localnpm"
 	"github.com/codefly-dev/core/resources"
 	"github.com/stretchr/testify/require"
 )
@@ -62,7 +63,7 @@ func TestFrontendSourcesAreWhatTheBuildReads(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
 		require.NoError(t, os.WriteFile(full, []byte(content), 0o600))
 	}
-	sources, err := selectFrontendSources(t.Context(), module)
+	sources, err := selectFrontendSources(t.Context(), module, false)
 	require.NoError(t, err)
 	require.Equal(t, "solutions/quill", sources.component)
 	require.Equal(t, "solutions/quill/services/fe-remote", sources.project)
@@ -95,7 +96,7 @@ func TestFrontendSourcesAtTheComponentRootLeaveTheGoCodeOut(t *testing.T) {
 		"services/api/service.codefly.yaml": "name: api",
 		"services/fe-remote/Remote.tsx":     "remote",
 	})
-	sources, err := selectFrontendSources(t.Context(), module)
+	sources, err := selectFrontendSources(t.Context(), module, false)
 	require.NoError(t, err)
 	require.Equal(t, []string{"package.json", "services/fe-remote/Remote.tsx", "src/App.tsx"}, sources.files)
 }
@@ -222,7 +223,7 @@ func TestLocalFrontendBuildReusesContentCache(t *testing.T) {
 		"services/fe-remote/input":             t.Name() + t.TempDir(),
 	})
 	build := func() string {
-		sources, err := selectFrontendSources(t.Context(), module)
+		sources, err := selectFrontendSources(t.Context(), module, false)
 		require.NoError(t, err)
 		stage := func(ctx context.Context, _ *resources.Module, scratch string) (string, string, error) {
 			destination := filepath.Join(scratch, "source")
@@ -289,7 +290,7 @@ func TestAVendoredTarballDependencyIsASource(t *testing.T) {
 
 	require.NoError(t, os.MkdirAll(vendor, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(vendor, "shared-1.0.0.tgz"), []byte("v1"), 0o600))
-	sources, err := selectFrontendSources(t.Context(), module)
+	sources, err := selectFrontendSources(t.Context(), module, false)
 	require.NoError(t, err)
 	require.Contains(t, sources.files, "solutions/quill/services/fe-remote/vendor/shared-1.0.0.tgz")
 	first, _, err := sources.digest(module, false)
@@ -303,11 +304,11 @@ func TestAVendoredTarballDependencyIsASource(t *testing.T) {
 	require.NotEqual(t, first, replaced, "replacing the tarball changes what the build reads")
 
 	require.NoError(t, os.WriteFile(filepath.Join(remote, "package.json"), []byte(`{"name":"remote","dependencies":{"shared":"file:../missing.tgz"}}`), 0o600))
-	_, err = selectFrontendSources(t.Context(), module)
+	_, err = selectFrontendSources(t.Context(), module, false)
 	require.ErrorContains(t, err, "names nothing readable")
 	require.NoError(t, os.WriteFile(filepath.Join(remote, "package.json"), []byte(`{"name":"remote","dependencies":{"shared":"file:../../../../../outside.tgz"}}`), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(root), "outside.tgz"), []byte("x"), 0o600))
-	_, err = selectFrontendSources(t.Context(), module)
+	_, err = selectFrontendSources(t.Context(), module, false)
 	require.ErrorContains(t, err, "is outside")
 
 	if _, err := exec.LookPath("npm"); err != nil {
@@ -414,7 +415,7 @@ func TestInstallCommandFallsBackWhereThereIsNoLock(t *testing.T) {
 // failed "401 Unauthorized ... unauthenticated" whatever the operator
 // exported, and nothing said the CLI had removed it.
 func TestTheRegistryCredentialReachesTheBuild(t *testing.T) {
-	kept := nativeBuildEnvironment([]string{
+	kept := localnpm.BuildEnvironment([]string{
 		"PATH=/usr/bin",
 		"NODE_AUTH_TOKEN=secret",
 		"AWS_SECRET_ACCESS_KEY=must-not-leak",

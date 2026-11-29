@@ -2,14 +2,22 @@ package common
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/codefly-dev/cli/pkg/cli"
 	"github.com/codefly-dev/cli/pkg/composition"
+	"github.com/codefly-dev/core/localsource"
 	resources "github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/wool"
 )
 
 type cancelContextKey struct{}
+
+var invocationSources atomic.Pointer[localsource.Selection]
+
+// UseLocalSources shares the CLI invocation's inventory with commands that
+// construct their own context instead of inheriting Cobra's context.
+func UseLocalSources(selection *localsource.Selection) { invocationSources.Store(selection) }
 
 // Cancel retrieves the cancel function from the context
 func Cancel(ctx context.Context) {
@@ -48,6 +56,7 @@ func NewContext() (context.Context, func()) {
 	// where the resolver belongs. The root's registration stays for the 42 sites
 	// that do use cmd.Context().
 	ctx = composition.WithWorkspaceResolver(ctx)
+	ctx = localsource.WithSelection(ctx, invocationSources.Load())
 
 	return ctx, provider.Done
 }

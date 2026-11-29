@@ -60,6 +60,9 @@ container images, and deploy services to configured environments.`,
 		if err := applyRootOptions(); err != nil {
 			return err
 		}
+		if err := configureLocalSources(cmd); err != nil {
+			return err
+		}
 		return checkAgentUpdates(cmd)
 	},
 	Run: func(_ *cobra.Command, _ []string) {
@@ -311,6 +314,7 @@ func init() {
 	RootCmd.AddCommand(DeliveryCmd)
 
 	// Build
+	RootCmd.AddCommand(newLocalSourcesCmd())
 	RootCmd.AddCommand(BuildCmd)
 
 	// Handle
@@ -397,6 +401,8 @@ func init() {
 	// Static help plus optional workspace-aware AI guidance.
 	RootCmd.AddCommand(ExplainCmd)
 
+	RootCmd.PersistentFlags().StringVar(&sourceRoot, "source-root", "", "Parent directory of local Git checkouts (defaults to the current collection with --source-branch)")
+	RootCmd.PersistentFlags().StringVar(&sourceBranch, "source-branch", "", "Select local sibling checkouts on this branch for development")
 	RootCmd.PersistentFlags().BoolVar(&focus, "focus", false, "Enable focus log mode")
 	RootCmd.PersistentFlags().BoolVarP(&debug, "debug", "d", false, "Enable debug mode")
 	RootCmd.PersistentFlags().BoolVar(&trace, "trace", false, "Enable trace mode")

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	basev0 "github.com/codefly-dev/core/generated/go/codefly/base/v0"
+	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	"io"
 	"os"
 	"os/exec"
@@ -296,7 +296,7 @@ func TestGenerateContractsNamesTheMissingArtifactRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(serviceDir, standards.OpenAPIPath), []byte(document), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `schema: codefly/module-package/v2
+	manifest := `schema: codefly/module-package/v1
 kind: module-package
 id: codefly/billing
 version: 0.1.0
@@ -304,7 +304,7 @@ minimum-codefly-version: ">=0.0.0"
 artifact-roots:
   - services
 contracts:
-  composition: ">=2.0.0 <3.0.0"
+  composition: ">=1.0.0 <2.0.0"
 services:
   - name: api
     endpoints: [http]
@@ -314,6 +314,13 @@ services:
 		t.Fatal(err)
 	}
 
+	previous := filepath.Join(moduleDir, "contracts", "api", "api", "http", "openapi.json")
+	if err := os.MkdirAll(filepath.Dir(previous), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(previous, []byte("previously published"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	t.Chdir(root)
 	resetContractsFlags(t)
 	_, err := captureStdout(t, func() error { return ContractsCmd.RunE(ContractsCmd, []string{"billing"}) })
@@ -331,6 +338,10 @@ services:
 	if got, readErr := os.ReadFile(manifestPath); readErr != nil || string(got) != manifest {
 		t.Errorf("manifest changed by a refused run (err=%v):\n%s", readErr, got)
 	}
+	if got, readErr := os.ReadFile(previous); readErr != nil || string(got) != "previously published" {
+		t.Fatalf("refused generation changed the live endpoint: %q, %v", got, readErr)
+	}
+
 }
 
 // The tests below scaffold a real go-grpc service and run buf inside the
@@ -410,7 +421,7 @@ func TestGenerateContractsPublishesAnHTTPEndpointsOpenAPIDocument(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(serviceDir, standards.OpenAPIPath), []byte(document), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `schema: codefly/module-package/v2
+	manifest := `schema: codefly/module-package/v1
 kind: module-package
 id: codefly/billing
 version: 0.1.0
@@ -419,7 +430,7 @@ artifact-roots:
   - contracts
   - services
 contracts:
-  composition: ">=2.0.0 <3.0.0"
+  composition: ">=1.0.0 <2.0.0"
 services:
   - name: api
     endpoints: [http]
@@ -549,14 +560,14 @@ func scaffoldGoGRPCFixture(t *testing.T) string {
 	}
 
 	manifest := `kind: module-package
-schema: codefly/module-package/v2
+schema: codefly/module-package/v1
 id: codefly/billing
 version: 0.1.0
 minimum-codefly-version: ">=0.0.0"
 artifact-roots:
   - contracts/api
 contracts:
-  composition: ">=2.0"
+  composition: ">=1.0"
 services:
   - name: api
     endpoints:
@@ -848,9 +859,9 @@ func TestServiceContractPackage(t *testing.T) {
 
 // A route's path is the full path; the group's path is never prepended to it.
 func TestContractRoutesAreNotDoubledByTheirGroupPath(t *testing.T) {
-	routes := contractRoutes([]*basev0.RestRouteGroup{{Path: "/v1/sidekick/chat/bounded", Routes: []*basev0.RestRoute{
-		{Path: "/v1/sidekick/chat/bounded/cancel", Method: basev0.HTTPMethod_POST},
-		{Path: "/v1/sidekick/chat/bounded/facets", Method: basev0.HTTPMethod_GET},
+	routes := contractRoutes([]*basev1.RestRouteGroup{{Path: "/v1/sidekick/chat/bounded", Routes: []*basev1.RestRoute{
+		{Path: "/v1/sidekick/chat/bounded/cancel", Method: basev1.HTTPMethod_POST},
+		{Path: "/v1/sidekick/chat/bounded/facets", Method: basev1.HTTPMethod_GET},
 	}}})
 	if len(routes) != 2 || routes[0].Path != "/v1/sidekick/chat/bounded/cancel" || routes[0].Method != "POST" || routes[1].Path != "/v1/sidekick/chat/bounded/facets" {
 		t.Fatalf("routes: %+v", routes)

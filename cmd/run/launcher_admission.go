@@ -3,11 +3,13 @@ package run
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"sort"
 
 	solutionhost "github.com/codefly-dev/authority/libraries/solutionhost/go"
 	"github.com/codefly-dev/cli/pkg/gitops"
 	"github.com/codefly-dev/cli/pkg/orchestration"
+	"github.com/codefly-dev/cli/pkg/solutionrun"
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/wool"
 )
@@ -29,6 +31,7 @@ func (cluster *launcher) beginRuntimeStart(ctx context.Context, service *resourc
 		return nil, nil
 	}
 	cluster.mu.Lock()
+	restart := cluster.running[unique]
 	delete(cluster.running, unique)
 	waiter := cluster.waitFor(unique)
 	var projectErr error
@@ -67,7 +70,7 @@ func (cluster *launcher) beginRuntimeStart(ctx context.Context, service *resourc
 		attempt.Admit = func(ctx context.Context) error {
 			return hostDelivery{
 				schedule: cluster.schedule, stop: cluster.stop, superseded: waiter.superseded,
-				ready: cluster.hostReady, deliver: cluster.admitSelected,
+				ready: cluster.hostReady, deliver: func(ctx context.Context) error { return cluster.admitSelection(ctx, restart) },
 				log: wool.Get(ctx).In("launcher.admit", wool.Field("service", unique)),
 			}.run(ctx)
 		}
@@ -80,6 +83,10 @@ func (cluster *launcher) beginRuntimeStart(ctx context.Context, service *resourc
 // Failed Start leaves an admitted but unready workload, never a terminal
 // withdrawal; normal run teardown stops credential refresh.
 func (cluster *launcher) admitSelected(ctx context.Context) error {
+	return cluster.admitSelection(ctx, false)
+}
+
+func (cluster *launcher) admitSelection(ctx context.Context, restart bool) error {
 	// One snapshot of the selection decides both what is admitted and which
 	// binding targets are part of the run.
 	modules, selected := map[string]bool{}, map[string]bool{}
@@ -106,29 +113,85 @@ func (cluster *launcher) admitSelected(ctx context.Context) error {
 	for n, module := range names {
 		loaded, err := cluster.composed().LoadModuleFromName(ctx, module)
 		if err != nil {
-			return err
-		}
-		if bundles[n], err = cluster.frontendBundle(ctx, loaded); err != nil {
-			return err
+			return fmt.Errorf("load module %s for admission: %w", module, err)
 		}
 		loadedModules[n] = loaded
 	}
+	if restart {
+		if err := cluster.acquireDelivery(ctx); err != nil {
+			return fmt.Errorf("wait for restart admission lock: %w", err)
+		}
+		reused, err := cluster.reuseAdmissionFrontends(ctx, loadedModules, bundles)
+		if err == nil && reused {
+			defer cluster.delivery.Release(1)
+			return cluster.applySelection(ctx, names, selected, loadedModules, bundles)
+		}
+		cluster.delivery.Release(1)
+		if err != nil {
+			return err
+		}
+	}
+	for n, module := range loadedModules {
+		bundle, err := cluster.frontendBundle(ctx, module)
+		if err != nil {
+			return fmt.Errorf("prepare frontend for module %s: %w", module.Name, err)
+		}
+		bundles[n] = bundle
+	}
 	if err := cluster.acquireDelivery(ctx); err != nil {
-		return err
+		return fmt.Errorf("wait for manifest delivery lock: %w", err)
 	}
 	defer cluster.delivery.Release(1)
+	return cluster.applySelection(ctx, names, selected, loadedModules, bundles)
+}
+
+// While a backend restarts, retain the pages already admitted to this host.
+// The ready delivery builds the restarted module's own edited frontend. A new
+// or changed declaration or a missing archive still needs ordinary admission.
+func (cluster *launcher) reuseAdmissionFrontends(ctx context.Context, modules []*resources.Module, bundles []*solutionhost.FrontendPayload) (bool, error) {
+	for i, module := range modules {
+		previous := cluster.delivered[module.Name]
+		if previous == nil {
+			return false, nil
+		}
+		current, err := solutionrun.DeclaredFrontend(ctx, module)
+		if err != nil {
+			return false, err
+		}
+		if previous.Frontend == nil || current == nil {
+			if previous.Frontend != current {
+				return false, nil
+			}
+			continue
+		}
+		declared := *previous.Frontend
+		payload := declared.Payload
+		declared.Payload = nil
+		if !reflect.DeepEqual(&declared, current) {
+			return false, nil
+		}
+		if current.Bundled == nil && (payload == nil || !cluster.frontendRetained(string(payload.Digest))) {
+			return false, nil
+		}
+		bundles[i] = payload
+	}
+	return true, nil
+}
+
+// Caller holds delivery through rendering and host acknowledgement.
+func (cluster *launcher) applySelection(ctx context.Context, names []string, selected map[string]bool, loadedModules []*resources.Module, bundles []*solutionhost.FrontendPayload) error {
 	if err := cluster.checkRoutingSnapshot(ctx); err != nil {
-		return err
+		return fmt.Errorf("verify admission routing snapshot: %w", err)
 	}
 	deliverer, gatewayURL, err := cluster.newDeliverer(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("resolve admission host: %w", err)
 	}
 	manifests := make([]*solutionhost.ModuleManifest, 0, len(names))
 	for n, module := range names {
 		manifest, err := cluster.renderDelivery(ctx, deliverer, loadedModules[n], true, bundles[n])
 		if err != nil {
-			return err
+			return fmt.Errorf("render admission for module %s: %w", module, err)
 		}
 		if err := cluster.checkBindingTargets(ctx, module, manifest, selected); err != nil {
 			return err
@@ -137,7 +200,7 @@ func (cluster *launcher) admitSelected(ctx context.Context) error {
 	}
 	for n, manifest := range manifests {
 		if err := cluster.applyDelivery(ctx, deliverer, gatewayURL, names[n], manifest); err != nil {
-			return err
+			return fmt.Errorf("apply admission for module %s: %w", names[n], err)
 		}
 	}
 	return nil

@@ -174,19 +174,6 @@
       "rebuild": "required"
     },
     {
-      "repository": "service-rust",
-      "kind": "codefly:service",
-      "publisher": "codefly.dev",
-      "name": "rust",
-      "creates": "companion",
-      "backends": [
-        "local",
-        "nix",
-        "docker"
-      ],
-      "rebuild": "required"
-    },
-    {
       "repository": "service-swift",
       "kind": "codefly:service",
       "publisher": "codefly.dev",

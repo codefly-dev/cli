@@ -13,8 +13,8 @@ import (
 
 	"github.com/codefly-dev/cli/pkg/internal/protocoltest"
 	"github.com/codefly-dev/core/agents/manager"
-	builderv0 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v0"
-	runtimev0 "github.com/codefly-dev/core/generated/go/codefly/services/runtime/v0"
+	builderv1 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v1"
+	runtimev1 "github.com/codefly-dev/core/generated/go/codefly/services/runtime/v1"
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/runners/recoveryscope"
 	"github.com/stretchr/testify/require"
@@ -23,15 +23,19 @@ import (
 
 func disposableCommandCLI(t *testing.T) string {
 	t.Helper()
+	captureEngineEvidence := os.Getenv("CODEFLY_TEST_DISPOSABLE_ENGINE") == "1"
 	binary := filepath.Join(t.TempDir(), "codefly")
-	if os.Getenv("CODEFLY_TEST_DISPOSABLE_ENGINE") == "1" {
+	if captureEngineEvidence {
 		binary = filepath.Join(os.Getenv("CODEFLY_TEST_DISPOSABLE_EVIDENCE"), "codefly")
 	}
 	command := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../../cmd/codefly")
-	command.Env = append(os.Environ(), "GOWORK=off")
+	if captureEngineEvidence {
+		// The real-engine receipt qualifies the standalone module pins.
+		command.Env = append(os.Environ(), "GOWORK=off")
+	}
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "%s", output)
-	if os.Getenv("CODEFLY_TEST_DISPOSABLE_ENGINE") == "1" {
+	if captureEngineEvidence {
 		data, readErr := os.ReadFile(binary)
 		require.NoError(t, readErr)
 		metadata, readErr := exec.CommandContext(t.Context(), "go", "version", "-m", binary).CombinedOutput()
@@ -150,16 +154,16 @@ func assertDisposableCommandDelivery(t *testing.T, root, phase string, real bool
 			methods[call.Method] = true
 			switch call.Method {
 			case "Builder.EmittedPlan":
-				plan := &builderv0.DockerBuildPlan{}
+				plan := &builderv1.DockerBuildPlan{}
 				require.NoError(t, protojson.Unmarshal(call.Request, plan))
 				require.Len(t, plan.Recipes, 1)
 				require.Equal(t, "codefly-dev/app/subject:0.0.0", plan.Recipes[0].Image)
 			case "Runtime.Init":
-				request := &runtimev0.InitRequest{}
+				request := &runtimev1.InitRequest{}
 				require.NoError(t, protojson.Unmarshal(call.Request, request))
 				images = append(images, request.RuntimeImage)
 			case "Builder.SBOM":
-				request := &builderv0.SBOMRequest{}
+				request := &builderv1.SBOMRequest{}
 				require.NoError(t, protojson.Unmarshal(call.Request, request))
 				for _, subject := range request.Subjects {
 					images = append(images, subject.Reference)

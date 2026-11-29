@@ -22,7 +22,7 @@ import (
 	"unicode/utf8"
 
 	coreservices "github.com/codefly-dev/core/agents/services"
-	builderv0 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v0"
+	builderv1 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v1"
 	"github.com/codefly-dev/core/resources"
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
@@ -244,11 +244,22 @@ var ErrUnsupportedInventorySchema = errors.New("unsupported render inventory sch
 
 func decodeInventory(data []byte, label string) (Inventory, error) {
 	var inventory Inventory
-	if err := json.Unmarshal(data, &inventory); err != nil {
+	decoded := struct {
+		*Inventory
+		OwnedPath *string `json:"ownedPath"`
+	}{Inventory: &inventory}
+	if err := json.Unmarshal(data, &decoded); err != nil {
 		return Inventory{}, fmt.Errorf("decode %s inventory: %w", label, err)
 	}
 	if inventory.SchemaVersion != SchemaVersion {
 		return Inventory{}, fmt.Errorf("%w: %s inventory schema %d (this CLI reads %d)", ErrUnsupportedInventorySchema, label, inventory.SchemaVersion, SchemaVersion)
+	}
+	if decoded.OwnedPath == nil {
+		return Inventory{}, fmt.Errorf("%w: %s inventory does not declare its owned path", ErrUnsupportedInventorySchema, label)
+	}
+	inventory.OwnedPath = *decoded.OwnedPath
+	if inventory.MeshEdges != nil && inventory.MeshEdges.SchemaVersion != MeshEdgesSchemaVersion {
+		return Inventory{}, fmt.Errorf("%w: %s mesh edges schema %d (this CLI reads %d)", ErrUnsupportedInventorySchema, label, inventory.MeshEdges.SchemaVersion, MeshEdgesSchemaVersion)
 	}
 	canonical, err := json.MarshalIndent(inventory, "", "  ")
 	if err != nil {
@@ -560,16 +571,16 @@ func validateInventoryKubernetesOutput(service string, output *KubernetesOutputI
 	if output == nil {
 		return fmt.Errorf("service %s has no restricted Kubernetes output evidence", service)
 	}
-	if output.Kind != builderv0.KubernetesDeploymentOutput_KUSTOMIZE.String() ||
-		output.Profile != builderv0.KubernetesOutputProfile_KUBERNETES_OUTPUT_PROFILE_RESTRICTED_PORTABLE_V1.String() ||
+	if output.Kind != builderv1.KubernetesDeploymentOutput_KUSTOMIZE.String() ||
+		output.Profile != builderv1.KubernetesOutputProfile_KUBERNETES_OUTPUT_PROFILE_RESTRICTED_PORTABLE_V1.String() ||
 		output.ContractVersion != coreservices.KubernetesManifestContractVersion {
 		return fmt.Errorf("service %s has incompatible Kubernetes output evidence", service)
 	}
 	if output.Validation == nil {
 		return fmt.Errorf("service %s has no restricted Kubernetes validation evidence", service)
 	}
-	passed := builderv0.KubernetesManifestValidation_STATUS_PASSED.String()
-	notRun := builderv0.KubernetesManifestValidation_STATUS_NOT_RUN.String()
+	passed := builderv1.KubernetesManifestValidation_STATUS_PASSED.String()
+	notRun := builderv1.KubernetesManifestValidation_STATUS_NOT_RUN.String()
 	serverSideValidation := output.Validation.ServerSideValidation
 	if output.Validation.StaticValidation != passed ||
 		(serverSideValidation != passed && serverSideValidation != notRun) ||

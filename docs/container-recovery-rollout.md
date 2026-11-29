@@ -174,7 +174,6 @@ advertised `runnersbase.BackendSupport`, or `—` for a kind that declares none.
 | `codefly.dev/python` | codefly:service | `service-python` | none | local, nix, docker | required |
 | `codefly.dev/python-fastapi` | codefly:service | `service-python-fastapi` | runtime+companion | local, nix, docker | required |
 | `codefly.dev/redis` | codefly:service | `service-redis` | runtime | nix, docker | required |
-| `codefly.dev/rust` | codefly:service | `service-rust` | companion | local, nix, docker | required |
 | `codefly.dev/swift` | codefly:service | `service-swift` | none | local, docker | required |
 | `codefly.dev/temporal` | codefly:service | `service-temporal` | none | local, docker | required |
 | `codefly.dev/vault` | codefly:service | `service-vault` | runtime | nix, docker | required |

@@ -24,12 +24,18 @@ codefly deploy service api              # 7. Deploy to environment
 
 | Flag | Description |
 |------|-------------|
+| `--source-branch <branch>` | Use sibling checkouts on this branch for local development |
+| `--source-root <path>` | Set the directory containing the checkouts |
 | `--debug`, `-d` | Enable debug log output |
 | `--trace` | Enable trace log output (very verbose) |
 | `--focus` | Enable focus log mode |
 | `--track <name>` | Enable action tracker (advanced usage) |
 
 ---
+
+## Local source selection
+
+Run `codefly --source-branch feature/revenge local-sources --json` from a collection to inspect the revisions and uncommitted changes that Codefly will build. Use `local-sources exec --dir <project> -- go build .` with the same branch to compile a Go project against its local dependencies. The [development loop](development-loop.md#build-across-sibling-feature-branches) covers selecting the branch once per shell and building service agents.
 
 ## Help and contextual explanations
 
@@ -318,8 +324,9 @@ on container-recovery scope, and `--stand-alone` cannot stand in for it (it skip
 the dependency *wiring* too, so a second solution has no host endpoints to
 resolve).
 
-`--service-path`, `--stand-alone` and `--exclude-root` each select or carve out a
-single service, so naming more than one root with any of them is rejected.
+`--service-path` and `--stand-alone` each select or carve out a single service,
+so naming more than one root with either is rejected. `--exclude-root` leaves
+out the first service named; the ones named after it still start.
 
 ```bash
 codefly run service api
@@ -4481,7 +4488,7 @@ declares is also re-exported flat, so `import { Installation, AuditService }`
 keeps working. A name two packages declare (protobuf keeps names unique within a
 package, not across the dependency graph) is not exported flat: a comment at the
 top of the entry point lists it with each namespace that reaches it, for example
-`codefly_base_v0_pb.WorkContextV1` and `host_authority_v1_pb.WorkContextV1`.
+`codefly_base_v1_pb.WorkContextV1` and `host_authority_v1_pb.WorkContextV1`.
 Generation refuses, naming both, when two facades or package-less files would
 claim one name, since nothing else would reach either. The package barrels live
 in `src/packages/<package>.ts`. The scaffolded `package.json` exports only `.`,
@@ -4645,6 +4652,13 @@ authority's source is `ModuleAuthorityProcedures`; Connect's source is its full
 service registration catalog. The gateway route catalog alone omits internal
 procedures and is not a complete listener inventory.
 
+Generation builds and validates the endpoints, catalog, and package manifest in
+a private staging directory. A reader can open the existing descriptor while
+generation runs. Each replacement endpoint directory becomes visible in a single
+filesystem operation. Concurrent generators for a module publish in order, and
+a rejected generation leaves the previous export available. Files beside the
+generated endpoints stay in place.
+
 Run it before `module-package build`; the package carries the result. `--check`
 is the CI drift gate.
 
@@ -4666,8 +4680,8 @@ mutation with `RECOVERY_RECEIPT`, attempted once — at-most-once until the SDK'
 receipt guard follows the derivation, an uncertain outcome surfaced as
 unknown. A receipt lookup (another operation's `lookup_method`, or
 `Lookup<Op>` beside `<Op>`) is never derived. The tool's name and description are the method's name and
-leading doc comment. The `codefly.runnable.v0.operation` option overrides
-those defaults, and `codefly.runnable.v0.exclude` keeps a method from every
+leading doc comment. The `codefly.runnable.v1.operation` option overrides
+those defaults, and `codefly.runnable.v1.exclude` keeps a method from every
 agent. Every operation is a tool, and who reaches it is a matter of grants: a
 caller offers a person only the tools whose binding the person's grants cover,
 so a runtime-only or administrative operation derives and never reaches a
@@ -4697,7 +4711,7 @@ fix, rather than leaving an empty index in silence.
 The run reports each operation with its origin (`option`, `default`, or
 `marker` for a route) and effect, lists the methods left plain calls and why, and — when any operation
 was derived by default — counts them, names the mutations, and points at
-`codefly.runnable.v0.exclude`. A release name longer than 50 characters is
+`codefly.runnable.v1.exclude`. A release name longer than 50 characters is
 shortened deterministically to a stable prefix and an eight-digit digest, so
 a long method name never fails generation.
 
@@ -4821,7 +4835,7 @@ doctor as `runnable_binding_decline_invalid`. See
 Each binding becomes one key in the workspace configuration group
 `runnable-bindings`, at `configurations/<profile>/runnable-bindings.env`. The
 key is `<MODULE>__<OPERATION>`, upper-cased with non-alphanumeric characters
-replaced by underscores. Its value is Core's `codefly.runnable-prepared/v3`
+replaced by underscores. Its value is Core's `codefly.runnable-prepared/v1`
 JSON: owner operation coordinates, resolved call address and Connect/REST
 route, bounded contract with its digest, and the concrete policy. No descriptor
 set is delivered. A gRPC owner is called only over a Connect endpoint whose
@@ -5338,6 +5352,26 @@ another workspace's containers and any it cannot attribute to a workspace.
 `--all`, or a clear run outside any workspace, removes every codefly container
 on the machine. A name filter narrows the removal within the scope.
 
+Native run state (a database run as a host process keeps its data under the
+user cache directory) has two rules. A disposable run's is removed once the run
+is no longer alive. A persistent run's is a developer's data and no run, agent
+or plain `clear` removes it, so every naming scope ever run keeps a directory:
+`clear --dry-run` lists the scope's, each with its workspace, naming scope, how
+long ago a run last claimed it, its size and whether it is in use. A person
+removes them deliberately, and clear then does only that — no process is
+stopped and no container removed:
+
+```bash
+codefly clear --dry-run                       # what is kept, with age and size
+codefly clear --dry-run --older-than 30d      # what --older-than 30d would remove
+codefly clear --older-than 30d                # persistent state no run claimed for 30 days
+codefly clear --state <directory>             # one directory, as the listing names it (repeatable)
+```
+
+A directory in use, one of another workspace (without `--all`) and one no run
+is recorded on are refused: an agent released before run records leaves
+directories nothing can attribute, and `clear` neither lists nor removes them.
+
 ### `codefly recover process`
 
 Preview or force one independently selected process to exit. This operation
@@ -5390,6 +5424,23 @@ files. The native field shape is frozen by a maintained test. Future shape or
 meaning changes require a separately versioned contract under the protobuf
 default unless another explicit exception is reviewed. This exception does not
 extend the registry or Docker receipt contracts. There is no MCP effect tool.
+
+### `codefly clear run-docker`
+
+After ending a run, use `codefly clear run-docker --naming-scope SCOPE` in its workspace to remove its scoped containers and unused Codefly bridges while retaining store data. An interrupted teardown can be retried. Agents label bridges with the workspace recovery namespace and exact naming scope. For older bridges, cleanup uses IDs still recorded on the run’s containers. A detached legacy bridge requires explicit recovery by ID.
+
+### `codefly recover network`
+
+A failed or interrupted run can leave an unused Docker bridge after its containers
+have gone. Select its full Docker network ID and confirm which run owned it.
+
+```bash
+codefly recover network <full-network-id> --preview
+codefly recover network <full-network-id> --remove
+```
+
+Both commands check the Codefly owner and name labels, running endpoints, and
+references from stopped containers. Removal targets the selected immutable ID.
 
 ### `codefly recover container`
 

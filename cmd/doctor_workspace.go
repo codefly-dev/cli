@@ -24,7 +24,7 @@ import (
 	hostprovider "github.com/codefly-dev/cli/pkg/provider"
 	"github.com/codefly-dev/core/architecture"
 	"github.com/codefly-dev/core/configurations"
-	basev0 "github.com/codefly-dev/core/generated/go/codefly/base/v0"
+	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	"github.com/codefly-dev/core/provider/configuration"
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/tui"
@@ -66,6 +66,7 @@ const (
 	codeAgentOverrideActive        = "agent_override_active"
 	codeAgentOverrideInvalid       = "agent_override_invalid"
 	codeAgentDevBuild              = "agent_dev_build"
+	codeSharedServerAgentVersions  = "shared_server_agent_versions"
 	codeProtoNameCollision         = "proto_name_collision"
 	codeTimeout                    = "timeout"
 )
@@ -207,6 +208,7 @@ func workspaceReadiness(ctx context.Context, opts *workspaceReadinessOptions) *w
 	}
 
 	checkDevAgents(scope, report)
+	checkSharedServerAgents(scope, report)
 	checkProtoNames(ctx, ws, scope, report)
 
 	checked, rootGroups, checkErr := orchestration.WorkspaceConfigurationsForChecking(ctx, ws, env)
@@ -1081,6 +1083,19 @@ func checkDevAgents(scope []*resources.Service, report *workspaceReadinessReport
 	}
 }
 
+// checkSharedServerAgents warns about services that would share one server of
+// a run at more than one version of its agent. It is the run's own judgement
+// (orchestration.SharedRunServerConflicts) made with no run to ask: which of
+// the services one run starts, and in which runtime context, is not known
+// here, so what a run in the sharing context refuses is a warning.
+func checkSharedServerAgents(scope []*resources.Service, report *workspaceReadinessReport) {
+	for _, conflict := range orchestration.SharedRunServerConflicts(scope, nil) {
+		report.add(codeSharedServerAgentVersions, "agent "+conflict.Agent, checkStatusWarn,
+			conflict.Message()+" (a run that starts them on that shared server is refused)",
+			conflict.Remediation())
+	}
+}
+
 func serviceUnique(svc *resources.Service) string {
 	if identity, err := svc.Identity(); err == nil {
 		return identity.Unique()
@@ -1090,7 +1105,7 @@ func serviceUnique(svc *resources.Service) string {
 
 type scopedConfiguration struct {
 	origin string // "workspace", "module <name>", or the service unique
-	info   *basev0.ConfigurationInformation
+	info   *basev1.ConfigurationInformation
 }
 
 // checkConfigurationSources discovers the configurations the environment
@@ -1189,13 +1204,13 @@ func checkConfigurationSources(ctx context.Context, ws *resources.Workspace, env
 				}
 			}
 		}
-		// Doctor has no selected runtime. Report native-only supply as a warning,
+		// Doctor selects no run. Report the run-only supply as a warning,
 		// and exempt no other service that also requires the authored group.
 		if byName[environments.FederationConfiguration] == nil && provided.Ambiguous[environments.FederationConfiguration] == nil &&
 			nativeFederationCoversScope(env, scope) {
 			required = slices.DeleteFunc(required, func(name string) bool { return name == environments.FederationConfiguration })
 			report.add("", "workspace configuration federation", checkStatusWarn,
-				"derived from host for the native delivery service; container runs and deployments still require authored federation values", "")
+				"derived from host for a run's delivery service; deployments still require authored federation values", "")
 		}
 		reportWorkspaceConfigurationDirectory(wsCfgDir, relCfgDir, required, byName, own, report)
 		if len(composed) > 0 {
@@ -1250,7 +1265,7 @@ func nativeFederationCoversScope(env *environments.Environment, scope []*resourc
 // hold; a module-shipped group is satisfied without it, exactly as in a run,
 // and an optional group's absence is judged with the group
 // (checkRequiredWorkspaceConfiguration).
-func reportWorkspaceConfigurationDirectory(wsCfgDir, relCfgDir string, required []string, byName map[string]*basev0.ConfigurationInformation, own []*basev0.ConfigurationInformation, report *workspaceReadinessReport) {
+func reportWorkspaceConfigurationDirectory(wsCfgDir, relCfgDir string, required []string, byName map[string]*basev1.ConfigurationInformation, own []*basev1.ConfigurationInformation, report *workspaceReadinessReport) {
 	var unprovided, optional []string
 	for _, name := range required {
 		if _, ok := byName[name]; ok {
@@ -1286,7 +1301,7 @@ func reportWorkspaceConfigurationDirectory(wsCfgDir, relCfgDir string, required 
 type workspaceGroupSources struct {
 	relCfgDir string
 	provided  *configurations.WorkspaceConfigurations
-	byName    map[string]*basev0.ConfigurationInformation
+	byName    map[string]*basev1.ConfigurationInformation
 	declared  map[string]bool
 }
 
@@ -1340,7 +1355,7 @@ func checkRequiredWorkspaceConfiguration(ctx context.Context, ws *resources.Work
 // A selected binding the group does not hold fails, naming the generation
 // that writes it. It reports whether it judged the group; a group that holds
 // every selected binding must also match the generator's prepared values.
-func checkRunnableBindingsGroup(ctx context.Context, ws *resources.Workspace, env *environments.Environment, name string, info *basev0.ConfigurationInformation, relCfgDir, requiredBy string, report *workspaceReadinessReport) bool {
+func checkRunnableBindingsGroup(ctx context.Context, ws *resources.Workspace, env *environments.Environment, name string, info *basev1.ConfigurationInformation, relCfgDir, requiredBy string, report *workspaceReadinessReport) bool {
 	selection, err := generate.SelectRunnableBindings(ctx, ws, env)
 	if err != nil {
 		report.add(codeRunnableOperationsUnreadable, "workspace configuration "+name, checkStatusFail,
@@ -1458,8 +1473,8 @@ func loadWorkspaceConfigurations(ctx context.Context, ws *resources.Workspace, e
 // the module's group, which stays the module's (its delivery scoped to the
 // services that declared it), so the file is listed as the workspace's own
 // and the group as composed.
-func classifyProvidedConfigurations(provided *configurations.WorkspaceConfigurations, declared map[string]bool) (byName map[string]*basev0.ConfigurationInformation, own, composed []*basev0.ConfigurationInformation) {
-	byName = make(map[string]*basev0.ConfigurationInformation, len(provided.Infos))
+func classifyProvidedConfigurations(provided *configurations.WorkspaceConfigurations, declared map[string]bool) (byName map[string]*basev1.ConfigurationInformation, own, composed []*basev1.ConfigurationInformation) {
+	byName = make(map[string]*basev1.ConfigurationInformation, len(provided.Infos))
 	for _, info := range provided.Infos {
 		byName[info.Name] = info
 		_, fromModule := provided.ComposedBy[info.Name]
@@ -1510,7 +1525,7 @@ func workspaceConfigurationOrigin(name string, composedBy map[string]string) str
 }
 
 // providedNames lists composed configurations with the module shipping each.
-func providedNames(infos []*basev0.ConfigurationInformation, composedBy map[string]string) string {
+func providedNames(infos []*basev1.ConfigurationInformation, composedBy map[string]string) string {
 	names := make([]string, 0, len(infos))
 	for _, info := range infos {
 		names = append(names, fmt.Sprintf("%s (%s)", info.Name, composedBy[info.Name]))
@@ -1521,7 +1536,7 @@ func providedNames(infos []*basev0.ConfigurationInformation, composedBy map[stri
 // loadConfigurationDir reads one configurations/<env> directory read-only.
 // A missing directory returns (nil, true) — absence is judged by the caller.
 // Parse failures are reported and return ok=false.
-func loadConfigurationDir(ctx context.Context, dir, label, relDir string, report *workspaceReadinessReport) ([]*basev0.ConfigurationInformation, bool) {
+func loadConfigurationDir(ctx context.Context, dir, label, relDir string, report *workspaceReadinessReport) ([]*basev1.ConfigurationInformation, bool) {
 	if !dirExists(dir) {
 		return nil, true
 	}
@@ -1545,7 +1560,7 @@ func loadConfigurationDir(ctx context.Context, dir, label, relDir string, report
 
 // reportDuplicateKeys flags a key one configuration defines more than once
 // across its files.
-func reportDuplicateKeys(info *basev0.ConfigurationInformation, label, relDir string, report *workspaceReadinessReport) {
+func reportDuplicateKeys(info *basev1.ConfigurationInformation, label, relDir string, report *workspaceReadinessReport) {
 	seen := make(map[string]bool)
 	for _, value := range info.ConfigurationValues {
 		if seen[value.Key] {
@@ -1699,7 +1714,7 @@ func unknownReferenceScheme(value string) (string, bool) {
 // secretDataStrings extracts the string leaves of a structured secret blob
 // (*.secret.yaml / *.secret.json) in deterministic order, mirroring the
 // values core would attempt to resolve at Load() time.
-func secretDataStrings(data *basev0.ConfigurationData) ([]string, error) {
+func secretDataStrings(data *basev1.ConfigurationData) ([]string, error) {
 	var node any
 	switch data.Kind {
 	case "yaml", "yml":
@@ -1760,7 +1775,7 @@ func otherEnvironmentDirs(configurationsDir, except string) []string {
 	return out
 }
 
-func infoNames(infos []*basev0.ConfigurationInformation) string {
+func infoNames(infos []*basev1.ConfigurationInformation) string {
 	names := make([]string, 0, len(infos))
 	for _, info := range infos {
 		names = append(names, info.Name)
@@ -1857,7 +1872,7 @@ service_override_contract_drift, agent_override_active,
 agent_override_invalid, gitops_dev_deployment_active,
 vendored_package_behind_pin, vendored_package_digest_mismatch,
 vendored_package_uncomparable, contract_catalog_unserved_method,
-agent_dev_build, runnable_binding_declined,
+agent_dev_build, shared_server_agent_versions, runnable_binding_declined,
 runnable_binding_decline_invalid, runnable_operations_unreadable,
 configuration_directory_missing, configuration_missing,
 configuration_invalid, configuration_duplicate, provider_not_configured,

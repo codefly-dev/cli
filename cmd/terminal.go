@@ -13,14 +13,16 @@ import (
 	"time"
 
 	"github.com/codefly-dev/cli/cmd/common"
-	cliv0 "github.com/codefly-dev/core/generated/go/codefly/cli/v0"
+	cliv1 "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
 	"github.com/codefly-dev/core/network"
 	"github.com/codefly-dev/core/resources"
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 )
 
 var (
@@ -73,10 +75,10 @@ func terminalCommand(_ *cobra.Command, _ []string) (returnErr error) {
 		}
 	}()
 
-	client := cliv0.NewTerminalServiceClient(conn)
+	client := cliv1.NewTerminalServiceClient(conn)
 
 	// Open a new session
-	openResp, err := client.Open(ctx, &cliv0.OpenTerminalRequest{
+	openResp, err := client.Open(ctx, &cliv1.OpenTerminalRequest{
 		Module:  termModule,
 		Service: termService,
 		Shell:   termShell,
@@ -98,7 +100,7 @@ func terminalCommand(_ *cobra.Command, _ []string) (returnErr error) {
 		}
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cleanupCancel()
-		if _, err = client.Close(cleanupCtx, &cliv0.CloseTerminalRequest{SessionId: sessionID}); err != nil {
+		if _, err = client.Close(cleanupCtx, &cliv1.CloseTerminalRequest{SessionId: sessionID}); err != nil {
 			returnErr = errors.Join(returnErr, fmt.Errorf("close incomplete terminal session: %w", err))
 		}
 	}()
@@ -107,7 +109,7 @@ func terminalCommand(_ *cobra.Command, _ []string) (returnErr error) {
 	// Get current terminal size
 	width, height, err := term.GetSize(int(os.Stdin.Fd()))
 	if err == nil {
-		_, _ = client.Resize(ctx, &cliv0.ResizeTerminalRequest{
+		_, _ = client.Resize(ctx, &cliv1.ResizeTerminalRequest{
 			SessionId: sessionID,
 			Rows:      terminalCells(height),
 			Cols:      terminalCells(width),
@@ -132,7 +134,7 @@ func terminalCommand(_ *cobra.Command, _ []string) (returnErr error) {
 	}
 
 	// Send initial message with session ID
-	if err := stream.Send(&cliv0.TerminalInput{SessionId: sessionID}); err != nil {
+	if err := stream.Send(&cliv1.TerminalInput{SessionId: sessionID}); err != nil {
 		return fmt.Errorf("cannot send session ID: %w", err)
 	}
 	keepSession = true
@@ -154,8 +156,7 @@ func terminalCommand(_ *cobra.Command, _ []string) (returnErr error) {
 	case err := <-receiveDone:
 		cancel()
 		_ = stream.CloseSend()
-		<-sendDone
-		return err
+		return errors.Join(err, stoppedTerminalSide(sendDone))
 	case err := <-sendDone:
 		cancel()
 		_ = stream.CloseSend()
@@ -164,9 +165,9 @@ func terminalCommand(_ *cobra.Command, _ []string) (returnErr error) {
 	case <-ctx.Done():
 		cancel()
 		_ = stream.CloseSend()
-		<-receiveDone
-		<-sendDone
-		return ctx.Err()
+		receiveErr := stoppedTerminalSide(receiveDone)
+		sendErr := stoppedTerminalSide(sendDone)
+		return errors.Join(ctx.Err(), receiveErr, sendErr)
 	}
 }
 
@@ -192,7 +193,7 @@ func resolveTerminalServer(ctx context.Context) (string, error) {
 // followTerminalResize forwards SIGWINCH (terminal resize) to the session
 // until the returned stop is called, which releases both the signal
 // registration and the listener goroutine.
-func followTerminalResize(ctx context.Context, client cliv0.TerminalServiceClient, sessionID string) func() {
+func followTerminalResize(ctx context.Context, client cliv1.TerminalServiceClient, sessionID string) func() {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGWINCH)
 	resizeCtx, resizeCancel := context.WithCancel(ctx)
@@ -207,7 +208,7 @@ func followTerminalResize(ctx context.Context, client cliv0.TerminalServiceClien
 			case <-sigCh:
 				w, h, err := term.GetSize(int(os.Stdin.Fd()))
 				if err == nil {
-					_, _ = client.Resize(resizeCtx, &cliv0.ResizeTerminalRequest{
+					_, _ = client.Resize(resizeCtx, &cliv1.ResizeTerminalRequest{
 						SessionId: sessionID,
 						Rows:      terminalCells(h),
 						Cols:      terminalCells(w),
@@ -225,7 +226,7 @@ func followTerminalResize(ctx context.Context, client cliv0.TerminalServiceClien
 
 // receiveTerminalOutput writes what the server sends to stdout and reports
 // on done once the stream ends.
-func receiveTerminalOutput(stream cliv0.TerminalService_AttachClient, done chan<- error) {
+func receiveTerminalOutput(stream cliv1.TerminalService_AttachClient, done chan<- error) {
 	for {
 		msg, err := stream.Recv()
 		if err != nil {
@@ -254,14 +255,26 @@ func receiveTerminalOutput(stream cliv0.TerminalService_AttachClient, done chan<
 	}
 }
 
+// stoppedTerminalSide waits for a side of the session that was stopped by
+// cancelling it and returns what that side failed with beyond the stop: the
+// cancellation, or the end of a stream closed under it, is the stop itself
+// and no failure.
+func stoppedTerminalSide(done <-chan error) error {
+	err := <-done
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, io.EOF) || status.Code(err) == codes.Canceled {
+		return nil
+	}
+	return err
+}
+
 // sendTerminalInput reads stdin and sends it to the session, reporting on
 // done when stdin ends or a send fails.
-func sendTerminalInput(ctx context.Context, stream cliv0.TerminalService_AttachClient, sessionID string, done chan<- error) {
+func sendTerminalInput(ctx context.Context, stream cliv1.TerminalService_AttachClient, sessionID string, done chan<- error) {
 	buf := make([]byte, 1024)
 	for {
 		n, err := readTerminalInput(ctx, int(os.Stdin.Fd()), buf)
 		if n > 0 {
-			if sendErr := stream.Send(&cliv0.TerminalInput{
+			if sendErr := stream.Send(&cliv1.TerminalInput{
 				SessionId: sessionID,
 				Data:      buf[:n],
 			}); sendErr != nil {

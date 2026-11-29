@@ -35,7 +35,7 @@ resolves service agents.
 
 A unary, idempotent method an owner service already publishes becomes a
 Runnable by **derivation, not by authoring**. The method carries core's
-`codefly.runnable.v0.operation` option; `codefly generate runnables` reads it
+`codefly.runnable.v1.operation` option; `codefly generate runnables` reads it
 off the `contract.binpb` that `generate contracts` already published and writes
 a SERVICE-facility package per marked method under `contracts/runnables`. Core
 owns the option, the descriptor-to-bounded-schema projection and
@@ -184,7 +184,7 @@ materialized first stays materialized (dependency cache, overlay, receipt and
 `.gitignore` entries), as after any command that reads composed modules.
 
 The generated `configurations/<profile>/runnable-bindings.env` carries Core's
-`codefly.runnable-prepared/v3` bindings: owner coordinates, the resolved JSON
+`codefly.runnable-prepared/v1` bindings: owner coordinates, the resolved JSON
 call target, bounded contract and digest, and concrete policy. Tool metadata
 survives preparation; absence remains `ErrNotATool`, and exposure grants no
 authority. A gRPC operation is called only on a Connect endpoint whose

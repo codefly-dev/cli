@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	builderv0 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v0"
+	builderv1 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v1"
+	"github.com/codefly-dev/core/localsource"
 	"github.com/codefly-dev/core/resources"
 	"gopkg.in/yaml.v3"
 )
@@ -231,14 +232,30 @@ func TestAgentSourceSelectsExactNestedProject(t *testing.T) {
 		Agent:     "codefly.dev/go:0.0.49",
 	}}
 
-	dir, agent, err := resolveAgentSource(context.Background(), root, &manifest)
+	alias := filepath.Join(t.TempDir(), "linked-checkout")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	physicalSource, err := filepath.EvalSymlinks(source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dir != source || agent.Publisher != "codefly.dev" || agent.Name != "go" || agent.Version != "0.0.49" {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonical, _, err := resolveAgentSource(t.Context(), realRoot, &manifest)
+	if err != nil || canonical != physicalSource {
+		t.Fatalf("canonical checkout source = %q, %v; want %q", canonical, err, physicalSource)
+	}
+	dir, agent, err := resolveAgentSource(context.Background(), alias, &manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir != physicalSource || agent.Publisher != "codefly.dev" || agent.Name != "go" || agent.Version != "0.0.49" {
 		t.Fatalf("resolved source = %q %+v", dir, agent)
 	}
-	prepared, err := prepareAgentSource(context.Background(), root, &manifest)
+	prepared, err := prepareAgentSource(context.Background(), alias, &manifest)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,10 +264,6 @@ func TestAgentSourceSelectsExactNestedProject(t *testing.T) {
 		t.Fatalf("prepared source agent = %+v, want %+v", got, agent)
 	}
 	linked, err := filepath.EvalSymlinks(filepath.Join(prepared.Service.Dir(), "code"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	physicalSource, err := filepath.EvalSymlinks(source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,11 +384,11 @@ func TestBuildAllAgentsRequiresDiscoveredAgent(t *testing.T) {
 
 func TestApplyAgentAuditPolicyGatesOnlyActionableFindings(t *testing.T) {
 	agent := agentYAML{Name: "test", Version: "0.0.1"}
-	response := &builderv0.AuditResponse{
+	response := &builderv1.AuditResponse{
 		Tool: "plugin-scanner",
-		Findings: []*builderv0.AuditFinding{
-			{Id: "FIXED", Severity: builderv0.AuditFinding_HIGH, FixedVersion: "v1.2.3"},
-			{Id: "UNPATCHED", Severity: builderv0.AuditFinding_CRITICAL},
+		Findings: []*builderv1.AuditFinding{
+			{Id: "FIXED", Severity: builderv1.AuditFinding_HIGH, FixedVersion: "v1.2.3"},
+			{Id: "UNPATCHED", Severity: builderv1.AuditFinding_CRITICAL},
 		},
 	}
 	if err := applyAgentAuditPolicy(t.TempDir(), &agent, response, false); err != nil {
@@ -387,5 +400,52 @@ func TestApplyAgentAuditPolicyGatesOnlyActionableFindings(t *testing.T) {
 	response.Findings = response.Findings[1:]
 	if err := applyAgentAuditPolicy(t.TempDir(), &agent, response, true); err != nil {
 		t.Fatalf("unpatched finding should not fail release policy: %v", err)
+	}
+}
+
+func TestAgentBuildWavesInstallSelectedSourcePackagerFirst(t *testing.T) {
+	var agents []buildableAgent
+	add := func(name, source string) {
+		manifest := agentYAML{
+			Publisher: "example.test", Kind: string(resources.ServiceAgent),
+			Name: name, Version: "1.0.0", Source: &agentSource{Agent: source},
+		}
+		agents = append(agents, buildableAgent{dir: name, manifest: manifest})
+	}
+	add("consumer", "example.test/go:1.0.0")
+	add("independent", "other.test/external:1.0.0")
+	add("go", "self")
+	waves, err := agentBuildWaves(t.Context(), agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(waves) != 2 || len(waves[0]) != 2 || len(waves[1]) != 1 || waves[1][0] != (agentBuildStep{0, 2}) {
+		t.Fatalf("unexpected build waves %v", waves)
+	}
+	add("recursive", "example.test/recursive:1.0.0")
+	if _, err := agentBuildWaves(t.Context(), agents); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("expected packager cycle, got %v", err)
+	}
+}
+
+func TestAgentBuildWavesResolveTheSelectedPackagerVersion(t *testing.T) {
+	goDir := t.TempDir()
+	const manifest = "kind: codefly:service\npublisher: codefly.dev\nname: go\nversion: 1.0.0\n"
+	if err := os.WriteFile(filepath.Join(goDir, "agent.codefly.yaml"), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	selection := &localsource.Selection{Checkouts: []localsource.Checkout{{Repository: "codefly-dev/service-go", Path: goDir}}}
+	var packager agentYAML
+	if err := yaml.Unmarshal([]byte(manifest), &packager); err != nil {
+		t.Fatal(err)
+	}
+	packager.Source = &agentSource{Agent: "self"}
+	consumer := agentYAML{Source: &agentSource{Agent: "go:0.9.0"}}
+	waves, err := agentBuildWaves(localsource.WithSelection(t.Context(), selection), []buildableAgent{{dir: "consumer", manifest: consumer}, {dir: goDir, manifest: packager}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(waves) != 2 || len(waves[1]) != 1 || waves[1][0] != (agentBuildStep{0, 1}) {
+		t.Fatalf("selected packager wasn't used: %v", waves)
 	}
 }

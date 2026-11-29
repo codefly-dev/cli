@@ -21,9 +21,9 @@ import (
 	"github.com/codefly-dev/core/agents/contract"
 	"github.com/codefly-dev/core/agents/manager"
 	usagecontract "github.com/codefly-dev/core/contracts/usage"
-	basev0 "github.com/codefly-dev/core/generated/go/codefly/base/v0"
-	agentv0 "github.com/codefly-dev/core/generated/go/codefly/services/agent/v0"
-	codev0 "github.com/codefly-dev/core/generated/go/codefly/services/code/v0"
+	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
+	agentv1 "github.com/codefly-dev/core/generated/go/codefly/services/agent/v1"
+	codev1 "github.com/codefly-dev/core/generated/go/codefly/services/code/v1"
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/services"
 )
@@ -100,19 +100,19 @@ func (report *Report) Unverified() bool {
 // Check matches every contract against one semantic index. A contract its
 // reader refuses fails the whole check, naming its owner: a rule set that
 // cannot be read is not an empty one.
-func Check(service string, sources []Source, index *basev0.SemanticIndex) (*Report, error) {
+func Check(service string, sources []Source, index *basev1.SemanticIndex) (*Report, error) {
 	report := &Report{Service: service, Owners: []Owner{}, Findings: []Finding{}}
 	if len(sources) == 0 {
 		return report, nil
 	}
 	languages := index.GetLanguages()
 	unknownLanguage := false
-	if index.GetState() != basev0.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE {
+	if index.GetState() != basev1.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE {
 		unknownLanguage = len(languages) == 0
 		report.Incomplete = append(report.Incomplete, fmt.Sprintf("the semantic index is %s", index.GetState()))
 		for _, issue := range index.GetIssues() {
 			report.Incomplete = append(report.Incomplete, fmt.Sprintf("%s: %s", issue.GetPath(), issue.GetMessage()))
-			if !slices.ContainsFunc(index.GetFiles(), func(file *basev0.SemanticFile) bool {
+			if !slices.ContainsFunc(index.GetFiles(), func(file *basev1.SemanticFile) bool {
 				return file.GetPath() == issue.GetPath() && file.GetLanguage() != ""
 			}) {
 				unknownLanguage = true
@@ -193,7 +193,7 @@ func Run(ctx context.Context, workspace *resources.Workspace, module *resources.
 		return nil, fmt.Errorf("load service plugin: %w", err)
 	}
 	defer conn.Close()
-	info, err := agentv0.NewAgentClient(conn.GRPCConn()).GetAgentInformation(ctx, &agentv0.AgentInformationRequest{})
+	info, err := agentv1.NewAgentClient(conn.GRPCConn()).GetAgentInformation(ctx, &agentv1.AgentInformationRequest{})
 	if err != nil {
 		return nil, fmt.Errorf("inspect service plugin: %w", err)
 	}
@@ -209,8 +209,8 @@ func Run(ctx context.Context, workspace *resources.Workspace, module *resources.
 	}
 	// The Code endpoint resolves the declared source. Usage lint also applies
 	// to services whose runtime has no listener.
-	client := codev0.NewCodeClient(conn.GRPCConn())
-	response, err := client.Execute(ctx, &codev0.CodeRequest{Operation: &codev0.CodeRequest_GetSemanticIndex{GetSemanticIndex: &codev0.GetSemanticIndexRequest{}}})
+	client := codev1.NewCodeClient(conn.GRPCConn())
+	response, err := client.Execute(ctx, &codev1.CodeRequest{Operation: &codev1.CodeRequest_GetSemanticIndex{GetSemanticIndex: &codev1.GetSemanticIndexRequest{}}})
 	if err != nil {
 		return nil, fmt.Errorf("semantic index of %s: %w", service.Name, err)
 	}
@@ -227,7 +227,7 @@ func Run(ctx context.Context, workspace *resources.Workspace, module *resources.
 // gather collects the usage contract of the service's own agent and of the
 // agent of every workspace service it declares a dependency on. An agent
 // advertising none contributes nothing. Each agent is asked once.
-func gather(ctx context.Context, workspace *resources.Workspace, module *resources.Module, service *resources.Service, own *resources.Agent, info *agentv0.AgentInformation) ([]Source, error) {
+func gather(ctx context.Context, workspace *resources.Workspace, module *resources.Module, service *resources.Service, own *resources.Agent, info *agentv1.AgentInformation) ([]Source, error) {
 	var sources []Source
 	seen := map[string]bool{}
 	add := func(agent *resources.Agent, through, document string) {

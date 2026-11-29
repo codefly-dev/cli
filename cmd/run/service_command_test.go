@@ -25,20 +25,18 @@ func TestRunServiceRejectsSingleRootFlagsWithSeveralRoots(t *testing.T) {
 		name        string
 		servicePath string
 		standAlone  bool
-		excludeRoot bool
 		want        string
 	}{
 		{name: "service path", servicePath: "services/backend", want: "--service-path"},
 		{name: "stand alone", standAlone: true, want: "--stand-alone"},
-		{name: "exclude root", excludeRoot: true, want: "--exclude-root"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := validateSingleRootFlags(roots, test.servicePath, test.standAlone, test.excludeRoot)
+			err := validateSingleRootFlags(roots, test.servicePath, test.standAlone)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("validateSingleRootFlags(%v) = %v, want an error naming %s", roots, err, test.want)
 			}
 			// The same flags are untouched on a run that names one root.
-			if err := validateSingleRootFlags(roots[:1], test.servicePath, test.standAlone, test.excludeRoot); err != nil {
+			if err := validateSingleRootFlags(roots[:1], test.servicePath, test.standAlone); err != nil {
 				t.Fatalf("validateSingleRootFlags(one root) = %v, want nil", err)
 			}
 		})
@@ -74,9 +72,21 @@ func TestServiceReadinessDeadlineNamesRequirement(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("readiness error = %v, want deadline exceeded", err)
 	}
+	if !errors.Is(err, errStackReadinessDeadline) || !strings.Contains(err.Error(), "stack readiness deadline reached after 40ms") {
+		t.Fatalf("readiness error %q does not identify the stack-wide timeout", err)
+	}
 	if !strings.Contains(err.Error(), "flow not ready") ||
 		!strings.Contains(err.Error(), string(orchestration.PredicateRequirements)) {
 		t.Fatalf("readiness error %q does not name the unmet requirement", err)
+	}
+}
+
+func TestServiceDeadlineKeepsAgentTimeout(t *testing.T) {
+	started := make(chan error, 1)
+	started <- context.DeadlineExceeded
+	err := waitForServiceReadiness(t.Context(), &orchestration.Flow{}, started, time.Minute, nil)
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errStackReadinessDeadline) {
+		t.Fatalf("agent timeout wrongly attributed to stack deadline: %v", err)
 	}
 }
 
@@ -159,5 +169,21 @@ func TestSetupOnlyRunsDoNotWait(t *testing.T) {
 				t.Fatalf("shouldWaitForRun() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestStartupHeartbeatDescribesTheWholePlan(t *testing.T) {
+	const origin = "annotations/annotations"
+	for _, test := range []struct {
+		services []string
+		want     string
+	}{
+		{[]string{origin}, "still starting annotations/annotations"},
+		{[]string{"notes/web", "saas/frontend", origin}, "still starting the service run"},
+		{nil, "still starting the service run"},
+	} {
+		if got := startupHeartbeat(test.services); got != test.want {
+			t.Errorf("heartbeat for %v = %q, want %q", test.services, got, test.want)
+		}
 	}
 }

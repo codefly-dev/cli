@@ -76,7 +76,7 @@ func runServiceCommand(cmd *cobra.Command, args []string) (returnErr error) {
 	if err := validateOpenDashboardFlag(openDashboard, withCLIServer); err != nil {
 		return err
 	}
-	if err := validateSingleRootFlags(args, servicePath, standAlone, excludeRoot); err != nil {
+	if err := validateSingleRootFlags(args, servicePath, standAlone); err != nil {
 		return err
 	}
 
@@ -325,6 +325,15 @@ func startCLIServer(ctx context.Context, workspace *resources.Workspace, flowMan
 	return serverResult, nil
 }
 
+// The readiness wait covers the entire run. Only a single-service plan can
+// attribute that wait to a particular service.
+func startupHeartbeat(services []string) string {
+	if len(services) == 1 {
+		return "still starting " + services[0]
+	}
+	return "still starting the service run"
+}
+
 // headless drives the run with plain log output and no TUI, which works in
 // MCP, Claude Code, CI, Docker, pipes and scripts. It returns when the run is
 // stopped, when readiness is missed, or — with --load-only or --init-only —
@@ -360,6 +369,7 @@ func (run *serviceRun) headless(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("cannot initialize service %s: %w", serviceName, err)
 	}
+	heartbeat := startupHeartbeat(run.flow.OrderedServiceUniques())
 	go watchForExtensions(ctx, run.flow, extensionBaseline(ctx, run.workspace))
 	// Print each dependency's lifecycle (Loading→Init→Starting→Running,
 	// or Failed) using the same ">>" milestone form as the origin, so a
@@ -430,7 +440,7 @@ func (run *serviceRun) headless(ctx context.Context) error {
 	// hbCtx only scopes the heartbeat ticker. The flow itself stays under
 	// runCtx until the run is stopped, fails, or misses its readiness
 	// deadline.
-	err = common.WithHeartbeat(hbCtx, "still starting "+serviceName, func() error {
+	err = common.WithHeartbeat(hbCtx, heartbeat, func() error {
 		if !shouldWaitForRun(loadOnly, initOnly) {
 			return <-startDone
 		}
@@ -451,6 +461,11 @@ func (run *serviceRun) headless(ctx context.Context) error {
 		return <-startDone
 	})
 	if err != nil {
+		// A stack timeout cancels in-flight service operations. Any failure
+		// recorded during teardown cannot explain the original deadline.
+		if errors.Is(err, errStackReadinessDeadline) {
+			return err
+		}
 		// Attribute the failure to the service that actually failed (e.g. a
 		// dependency that couldn't start), not always to the origin.
 		if culprit, phase, ok := run.flow.FailedService(); ok && culprit != serviceName {
@@ -687,6 +702,8 @@ func shouldWaitForRun(loadOnly, initOnly bool) bool {
 	return !loadOnly && !initOnly
 }
 
+var errStackReadinessDeadline = errors.New("stack readiness deadline")
+
 // waitForServiceReadiness owns the command-level deadline. WaitReady owns the
 // diagnosis and retry policy, so headless and interactive runs cannot drift
 // into separate polling implementations again.
@@ -697,9 +714,13 @@ func waitForServiceReadiness(
 	timeout time.Duration,
 	afterCheck func(context.Context, *orchestration.ReadinessFailure),
 ) error {
-	readinessCtx, cancel := context.WithTimeout(ctx, timeout)
+	readinessCtx, cancel := context.WithTimeoutCause(ctx, timeout, errStackReadinessDeadline)
 	defer cancel()
-	return control.WaitReady(readinessCtx, flow, started, afterCheck)
+	err := control.WaitReady(readinessCtx, flow, started, afterCheck)
+	if errors.Is(context.Cause(readinessCtx), errStackReadinessDeadline) && errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w reached after %s: %w", errStackReadinessDeadline, timeout, err)
+	}
+	return err
 }
 
 // shouldIsolateInvocation decides whether this run takes a generated identity
@@ -721,10 +742,16 @@ func validateOpenDashboardFlag(open, cliServer bool) error {
 }
 
 // validateSingleRootFlags rejects the flags that only mean something for a run
-// with one root. --service-path IS the service selection, and --stand-alone and
-// --exclude-root each carve the origin out of its own graph — neither has a
-// reading that extends to a second root.
-func validateSingleRootFlags(args []string, servicePath string, standAlone, excludeRoot bool) error {
+// with one root. --service-path IS the service selection, and --stand-alone
+// carves the origin out of its own graph — neither has a reading that extends
+// to a second root.
+//
+// --exclude-root does: it leaves out the origin, the first service named, and
+// the services named after it are still roots the run starts beside what the
+// origin depends on. That is the run a dependency session asks for when the
+// journey it drives needs a service in nobody's closure (the SDK's
+// WithCoRoots): the caller stands where the origin would, and names the rest.
+func validateSingleRootFlags(args []string, servicePath string, standAlone bool) error {
 	if len(args) < 2 {
 		return nil
 	}
@@ -734,7 +761,6 @@ func validateSingleRootFlags(args []string, servicePath string, standAlone, excl
 	}{
 		{"--service-path", servicePath != ""},
 		{"--stand-alone", standAlone},
-		{"--exclude-root", excludeRoot},
 	} {
 		if flag.set {
 			return fmt.Errorf("%s runs a single service, but %d were named", flag.name, len(args))
@@ -942,7 +968,7 @@ func newRunFlow(ctx context.Context, workspace *resources.Workspace, module *res
 
 	flow, err := orchestration.NewFlow(ctx, workspace, module, service, env, orchestration.RunMode,
 		orchestration.WithRunModuleClosure(runModuleSeeds(module, runCoRoots)...),
-		NativeAuthorityPrerequisites(env, runtimeContext),
+		NativeAuthorityPrerequisites(env),
 		orchestration.WithCompositionCheck(gitops.PermissionPreflight(false)))
 	if err != nil {
 		return nil, w.Wrap(err)
@@ -1172,7 +1198,7 @@ func init() {
 	ServiceCmd.Flags().StringVar(&servicePath, "service-path", "", "Path to the service")
 	ServiceCmd.Flags().StringVar(&outputEnv, "output-env", "", "Write one service's full SDK/runtime environment to an owner-only file")
 	ServiceCmd.Flags().StringVar(&outputEnvService, "output-env-service", "", "Service whose runtime environment to export (module/service; defaults to the root service)")
-	ServiceCmd.Flags().BoolVar(&excludeRoot, "exclude-root", false, "Exclude root service")
+	ServiceCmd.Flags().BoolVar(&excludeRoot, "exclude-root", false, "Exclude root service (the first one named; services named after it still start)")
 	ServiceCmd.Flags().BoolVar(&initOnly, "init-only", false, "Initialize service only, i.e. without running it")
 	ServiceCmd.Flags().BoolVar(&loadOnly, "load-only", false, "LoadRequired service only, i.e. without running it")
 	ServiceCmd.Flags().StringVar(&environmentName, "env", orchestration.LocalEnvironmentName, "Workspace environment to run")

@@ -34,7 +34,6 @@ codefly/
 ├── cli/            # this repo — the `codefly` binary
 ├── core/           # shared library (github.com/codefly-dev/core)
 ├── service-go/     # agents: service-*, toolbox-*, module-* (one repo each)
-├── service-rust/
 ├── toolbox-web/
 └── ...
 ```

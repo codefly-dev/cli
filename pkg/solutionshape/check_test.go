@@ -29,8 +29,8 @@ interface:
           endpoint: http
           visibility: internal
 `)
-	write(t, filepath.Join(dir, "solution.codefly.yaml"), `schema_version: codefly.solution-manifest/v0
-protocol_version: codefly.solution/v0
+	write(t, filepath.Join(dir, "solution.codefly.yaml"), `schema_version: codefly.solution-manifest/v1
+protocol_version: codefly.solution/v1
 api:
     exposes:
         - id: http
@@ -93,7 +93,7 @@ func writePackagedRoutes(t *testing.T, dir, routes string) {
 	write(t, filepath.Join(dir, "contracts", "api", "backend", "http", "openapi.json"), routes)
 	sum := sha256.Sum256([]byte(routes))
 	write(t, filepath.Join(dir, "module.package.codefly.yaml"), `kind: module-package
-schema: codefly/module-package/v2
+schema: codefly/module-package/v1
 id: northwind/quill
 version: 0.1.0
 minimum-codefly-version: ">=0.1.220 <1.0.0"
@@ -110,7 +110,7 @@ services:
           path: contracts/api/backend/http/openapi.json
           digest: sha256:`+hex.EncodeToString(sum[:])+`
 contracts:
-    composition: ">=2.0.0 <3.0.0"
+    composition: ">=1.0.0 <2.0.0"
 `)
 }
 
@@ -300,7 +300,7 @@ func TestAMissingPackageFails(t *testing.T) {
 func TestPublishingTheShellWarnsRatherThanFails(t *testing.T) {
 	dir := conformingSolution(t)
 	write(t, filepath.Join(dir, "module.package.codefly.yaml"), `kind: module-package
-schema: codefly/module-package/v2
+schema: codefly/module-package/v1
 id: northwind/quill
 version: 0.1.0
 minimum-codefly-version: ">=0.1.220 <1.0.0"
@@ -319,7 +319,7 @@ services:
     - name: web
       endpoints: [http]
 contracts:
-    composition: ">=2.0.0 <3.0.0"
+    composition: ">=1.0.0 <2.0.0"
 `)
 	report := Inspect("quill", dir)
 	if checkFor(t, report, CodePackagePublishesShell).Status != StatusWarn {
@@ -334,8 +334,8 @@ contracts:
 // lets it default — so nothing else catches it.
 func TestAConsumedAPIWithNoRouteNameFails(t *testing.T) {
 	dir := conformingSolution(t)
-	write(t, filepath.Join(dir, "solution.codefly.yaml"), `schema_version: codefly.solution-manifest/v0
-protocol_version: codefly.solution/v0
+	write(t, filepath.Join(dir, "solution.codefly.yaml"), `schema_version: codefly.solution-manifest/v1
+protocol_version: codefly.solution/v1
 api:
     exposes:
         - id: http
@@ -473,7 +473,7 @@ func TestAPackageCarryingNoBackendContractFails(t *testing.T) {
 	}
 
 	write(t, filepath.Join(dir, "module.package.codefly.yaml"), `kind: module-package
-schema: codefly/module-package/v2
+schema: codefly/module-package/v1
 id: northwind/quill
 version: 0.1.0
 minimum-codefly-version: ">=0.1.220 <1.0.0"
@@ -483,7 +483,7 @@ services:
     - name: backend
       endpoints: [http]
 contracts:
-    composition: ">=2.0.0 <3.0.0"
+    composition: ">=1.0.0 <2.0.0"
 `)
 	report := Inspect("quill", dir)
 	if checkFor(t, report, CodeBackendContractMissing).Status != StatusFail {
@@ -500,7 +500,7 @@ contracts:
 func TestNoPublishedContractIsNotReportedTwice(t *testing.T) {
 	dir := conformingSolution(t)
 	write(t, filepath.Join(dir, "module.package.codefly.yaml"), `kind: module-package
-schema: codefly/module-package/v2
+schema: codefly/module-package/v1
 id: northwind/quill
 version: 0.1.0
 minimum-codefly-version: ">=0.1.220 <1.0.0"
@@ -511,7 +511,7 @@ services:
     - name: backend
       endpoints: [http]
 contracts:
-    composition: ">=2.0.0 <3.0.0"
+    composition: ">=1.0.0 <2.0.0"
 `)
 	report := Inspect("quill", dir)
 	if checkFor(t, report, CodeBackendContractMissing).Status != StatusFail {

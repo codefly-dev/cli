@@ -187,7 +187,7 @@ foreign_methods:
         path: contracts/api/` + service + `/grpc/contract.binpb
         digest: sha256:` + hex.EncodeToString(sum[:]) + "\n"
 	}
-	write("module.package.codefly.yaml", `schema: codefly/module-package/v2
+	write("module.package.codefly.yaml", `schema: codefly/module-package/v1
 kind: module-package
 id: codefly/ledger
 version: 0.1.0
@@ -197,7 +197,7 @@ artifact-roots:
   - services
 services:
 `+contract("api", "Read", "read")+contract("admin", "Approve", "approve")+contract("engine", "Recompute", "write")+`contracts:
-  composition: ">=2.0.0 <3.0.0"
+  composition: ">=1.0.0 <2.0.0"
 `)
 	module, err := resources.LoadModuleFromDir(t.Context(), dir)
 	require.NoError(t, err)

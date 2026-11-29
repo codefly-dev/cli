@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/codefly-dev/cli/pkg/environments"
-	basev0 "github.com/codefly-dev/core/generated/go/codefly/base/v0"
+	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	"github.com/codefly-dev/core/resources"
 	runners "github.com/codefly-dev/core/runners/base"
 	"github.com/codefly-dev/core/runners/dockerrun"
@@ -73,10 +73,13 @@ func newExitedRun(t *testing.T, started time.Time) *exitedRun {
 	previousList, previousPreview, previousRecover := listRegisteredProcessGroups, previewProcessGroupRecovery, recoverProcessGroup
 	previousContainers, previousRemove, previousNetwork, previousLive := listOwnedContainers, removeRunContainer, removeRunNetwork, otherRunsLive
 	previousDisposable := removeDisposableRun
+	previousNetworks := reclaimDisposableNetworks
+	reclaimDisposableNetworks = func(context.Context, string, string) ([]string, error) { return nil, nil }
 	t.Cleanup(func() {
 		listRegisteredProcessGroups, previewProcessGroupRecovery, recoverProcessGroup = previousList, previousPreview, previousRecover
 		listOwnedContainers, removeRunContainer, removeRunNetwork, otherRunsLive = previousContainers, previousRemove, previousNetwork, previousLive
 		removeDisposableRun = previousDisposable
+		reclaimDisposableNetworks = previousNetworks
 	})
 	// Core's removal, standing on the engine above: it decides on the run it
 	// is handed, as core does, and removes every container of the scope with
@@ -242,6 +245,11 @@ func TestADisposableRunsExitRemovesItsContainersHoweverItEnded(t *testing.T) {
 			require.NotEmpty(t, scope)
 			nativeStateUnder(t, t.TempDir())
 
+			reclaimDisposableNetworks = func(_ context.Context, scope, namespace string) ([]string, error) {
+				require.Equal(t, "scope-1", scope)
+				require.Equal(t, "namespace-1", namespace)
+				return []string{"abandoned-network-id"}, nil
+			}
 			require.NoError(t, tc.end(run.flow))
 			reclaim, err := run.flow.ReclaimAfterRun(context.Background(), started, tc.failed)
 			require.NoError(t, err)
@@ -253,7 +261,7 @@ func TestADisposableRunsExitRemovesItsContainersHoweverItEnded(t *testing.T) {
 			require.Equal(t, []string{"gateway", "minio"}, reclaim.DisposableContainers)
 			require.Equal(t, []string{"runtime-cache/gateway", "runtime-cache/minio"}, reclaim.ContainerData)
 			require.Empty(t, run.present)
-			require.Equal(t, []string{"codefly-saas-object-storage-network"}, reclaim.Networks, "the network they leave empty goes with them")
+			require.ElementsMatch(t, []string{"abandoned-network-id", "codefly-saas-object-storage-network"}, reclaim.Networks, "the network they leave empty goes with them")
 		})
 	}
 }
@@ -321,14 +329,14 @@ func TestAPortHeldByAnEarlierRunsOrphanNamesItsRecovery(t *testing.T) {
 	}
 
 	runner := &Runner{}
-	err = runner.checkInitialPortAvailability(context.Background(), []*basev0.NetworkMapping{nativeMapping("tcp", uint16(held))})
+	err = runner.checkInitialPortAvailability(context.Background(), []*basev1.NetworkMapping{nativeMapping("tcp", uint16(held))})
 	require.ErrorContains(t, err, fmt.Sprintf("port %d (tcp)", held))
 	require.ErrorContains(t, err, "in process group 4242 that an earlier codefly run of workspace /work/platform left running")
 	require.ErrorContains(t, err, "`codefly recover process-group 4242 --preview > recovery.json`")
 
 	// Any other holder is reported as before.
 	orphanedProcessGroupOf = func(context.Context, int) (int, string, bool) { return 0, "", false }
-	err = runner.checkInitialPortAvailability(context.Background(), []*basev0.NetworkMapping{nativeMapping("tcp", uint16(held))})
+	err = runner.checkInitialPortAvailability(context.Background(), []*basev1.NetworkMapping{nativeMapping("tcp", uint16(held))})
 	require.ErrorContains(t, err, "already in use")
 	require.NotContains(t, err.Error(), "codefly recover")
 }

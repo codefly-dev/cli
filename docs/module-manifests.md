@@ -1228,13 +1228,13 @@ applier compiles that into default-deny `AuthorizationPolicy` objects. **The
 CLI never writes an AuthorizationPolicy.** What it writes is the data the
 applier compiles: every edge the composition declares, delivered with the
 rendered tree in the render record at the tree root, `.codefly-render.json`,
-under `meshEdges`, versioned by its own `schemaVersion` (2). Each module's
+under `meshEdges`, versioned by its own `schemaVersion` (1). Each module's
 tree carries the edges INTO that module's workloads; the applier reads every
 tree it applies.
 
 ```json
 "meshEdges": {
-  "schemaVersion": 2,
+  "schemaVersion": 1,
   "trustDomain": "cluster.example",
   "gateway": "saas/auth-gateway",
   "edges": [
@@ -1268,10 +1268,10 @@ endpoint besides the hop, as the service's manifest proposed it and the
 environment co-declared it (below). The principals are already in the edge
 above; this says which of them is a waiver rather than the hop, so a reviewer
 or an applier reads the whole set of exceptions in a cell off the records it
-already reads. `schemaVersion` went to 2 with it, rather than the field being
-added quietly, because the MEANING of the edges changed: a manifest admission
-now takes the environment's co-signature, so a version-1 record's principals
-could include a waiver no operator accepted.
+already reads. The current schema always declares `admissions`, including
+when there are no waivers. A record from the original format lacks that field
+and may include a principal whose admission the environment did not co-sign.
+Render that tree again before applying its edges.
 
 The `gateway` reference is the composition's explicit host gateway. Each edge
 carries both `port` (the Service port) and `targetPort` (the resolved container
@@ -1859,10 +1859,13 @@ load a native launcher.
 
 Declared membership is distinct from readiness. The pre-start manifest lists
 selected identity workloads but advertises only endpoints of successful starts.
-Ready services are filtered before address resolution. Cold authority admission
-can defer a frontend bundle; when this launcher already published a page, it
-supplies that payload during unrelated partial startup rather than removing it.
-Normal frontend publication requires the complete built payload.
+Ready services are filtered before address resolution. Initial admission builds
+the selected modules' remote pages. When a running backend restarts, admission
+reuses the payloads already delivered to this host if the page declarations
+still match and the archives remain in the artifact cache. A changed declaration
+or missing archive triggers normal frontend preparation. After the backend
+starts, its module publishes its current frontend content. An unrelated module
+can keep serving its previously admitted page throughout the restart.
 
 Each attempt waits for host readiness and Applied, within **10 minutes**. Over
 the composition interface, `Unavailable` (no answer at all among them),
@@ -1895,13 +1898,14 @@ The host is pointed at the stand-in by `CODEFLY_NATIVE_IDENTITY_ANCHOR` and
 `.codefly/run/<environment>/host/`; it refuses both in a pod. The
 delivery host turns its surface on from the `federation` keys
 `SOLUTION_HOST_COORDINATE`, `SOLUTION_HOST_OWNERSHIP_DOMAINS` and
-`SOLUTION_HOST_TRUST_POLICY`, which a native run derives from the host block.
+`SOLUTION_HOST_TRUST_POLICY`, which a run derives from the host block on every
+backend (native, nix and container).
 The delivery service needs no authored `federation` file when these are its only
 values. Authored registration secrets remain supported and pass the usual secret
 and endpoint checks; ambiguous groups still fail. The generated fields reach only
-the declaring delivery host. Other services, container runs and deployments retain
-their authored requirements. `doctor workspace` reports this native-only supply as
-a warning because it does not select the runtime.
+the declaring delivery host. Other services and deployments retain
+their authored requirements. `doctor workspace` reports this run-only supply as
+a warning because a deployment does not receive it.
 
 **Growing and shrinking the run.** Every `codefly run` admits the components a
 reloaded composition adds when it receives `SIGUSR1`: their identities are

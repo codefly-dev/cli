@@ -194,7 +194,7 @@ func writeCallee(t *testing.T, dir, name, endpoint, kind, pkg, file string, cont
 	require.NoError(t, os.WriteFile(filepath.Join(dir, path), contract, 0o644))
 	sum := sha256.Sum256(contract)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, resources.ModuleConfigurationName), []byte("kind: module\nname: "+name+"\nservices: []\n"), 0o644))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "module.package.codefly.yaml"), []byte(`schema: codefly/module-package/v2
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "module.package.codefly.yaml"), []byte(`schema: codefly/module-package/v1
 kind: module-package
 id: acme/`+name+`
 version: 0.1.0
@@ -212,6 +212,6 @@ services:
         path: `+filepath.ToSlash(path)+`
         digest: sha256:`+hex.EncodeToString(sum[:])+`
 contracts:
-  composition: ">=2.0.0 <3.0.0"
+  composition: ">=1.0.0 <2.0.0"
 `), 0o644))
 }

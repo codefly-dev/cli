@@ -7,30 +7,30 @@ import (
 
 	"github.com/codefly-dev/core/agents"
 	"github.com/codefly-dev/core/agents/contract"
-	basev0 "github.com/codefly-dev/core/generated/go/codefly/base/v0"
-	agentv0 "github.com/codefly-dev/core/generated/go/codefly/services/agent/v0"
-	codev0 "github.com/codefly-dev/core/generated/go/codefly/services/code/v0"
+	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
+	agentv1 "github.com/codefly-dev/core/generated/go/codefly/services/agent/v1"
+	codev1 "github.com/codefly-dev/core/generated/go/codefly/services/code/v1"
 	"github.com/codefly-dev/core/resources"
 )
 
 type usageAgent struct {
-	agentv0.UnimplementedAgentServer
+	agentv1.UnimplementedAgentServer
 	usage string
 }
 
-func (a *usageAgent) GetAgentInformation(context.Context, *agentv0.AgentInformationRequest) (*agentv0.AgentInformation, error) {
-	return &agentv0.AgentInformation{Contract: contract.Current(), UsageContract: a.usage}, nil
+func (a *usageAgent) GetAgentInformation(context.Context, *agentv1.AgentInformationRequest) (*agentv1.AgentInformation, error) {
+	return &agentv1.AgentInformation{Contract: contract.Current(), UsageContract: a.usage}, nil
 }
 
 type usageCode struct {
-	codev0.UnimplementedCodeServer
+	codev1.UnimplementedCodeServer
 }
 
-func (*usageCode) Execute(_ context.Context, _ *codev0.CodeRequest) (*codev0.CodeResponse, error) {
+func (*usageCode) Execute(_ context.Context, _ *codev1.CodeRequest) (*codev1.CodeResponse, error) {
 	if _, err := os.Stat(filepath.Join(os.Getenv(agents.WorkDirEnvironment), resources.ServiceConfigurationName)); err != nil {
 		return nil, err
 	}
-	return &codev0.CodeResponse{Result: &codev0.CodeResponse_GetSemanticIndex{
-		GetSemanticIndex: &basev0.SemanticIndex{State: basev0.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE},
+	return &codev1.CodeResponse{Result: &codev1.CodeResponse_GetSemanticIndex{
+		GetSemanticIndex: &basev1.SemanticIndex{State: basev1.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE},
 	}}, nil
 }

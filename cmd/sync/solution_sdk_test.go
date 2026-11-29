@@ -109,14 +109,14 @@ func writeHostModule(t *testing.T, dir string) {
 	}
 
 	packageManifest := `kind: module-package
-schema: codefly/module-package/v2
+schema: codefly/module-package/v1
 id: codefly/host
 version: 0.1.0
 minimum-codefly-version: ">=0.0.0"
 artifact-roots:
   - contracts
 contracts:
-  composition: ">=2.0"
+  composition: ">=1.0"
 services: []
 `
 	if err := os.WriteFile(filepath.Join(dir, "module.package.codefly.yaml"), []byte(packageManifest), 0o644); err != nil {
@@ -170,8 +170,8 @@ func writeSolutionManifest(t *testing.T, wsDir, versionConstraint string, servic
 		services = []string{"AuditService"}
 	}
 	m := &manifest.Manifest{
-		SchemaVersion:   manifest.SchemaVersionV0,
-		ProtocolVersion: manifest.ProtocolVersionV0,
+		SchemaVersion:   manifest.SchemaVersionV1,
+		ProtocolVersion: manifest.ProtocolVersionV1,
 		Agent: resources.Agent{
 			Kind:      resources.SolutionAgent,
 			Publisher: "test",
@@ -441,14 +441,14 @@ func TestSyncSolutionSDKDiamond(t *testing.T) {
 		t.Fatal(err)
 	}
 	packageManifest := `kind: module-package
-schema: codefly/module-package/v2
+schema: codefly/module-package/v1
 id: codefly/other
 version: 0.1.0
 minimum-codefly-version: ">=0.0.0"
 artifact-roots:
   - contracts
 contracts:
-  composition: ">=2.0"
+  composition: ">=1.0"
 services: []
 `
 	if err := os.WriteFile(filepath.Join(otherDir, "module.package.codefly.yaml"), []byte(packageManifest), 0o644); err != nil {
@@ -478,8 +478,8 @@ services: []
 	}
 
 	m := &manifest.Manifest{
-		SchemaVersion:   manifest.SchemaVersionV0,
-		ProtocolVersion: manifest.ProtocolVersionV0,
+		SchemaVersion:   manifest.SchemaVersionV1,
+		ProtocolVersion: manifest.ProtocolVersionV1,
 		Agent: resources.Agent{
 			Kind:      resources.SolutionAgent,
 			Publisher: "test",
@@ -609,14 +609,14 @@ func TestSyncSolutionSDKEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	packageManifest := `kind: module-package
-schema: codefly/module-package/v2
+schema: codefly/module-package/v1
 id: codefly/host
 version: 0.1.0
 minimum-codefly-version: ">=0.0.0"
 artifact-roots:
   - contracts
 contracts:
-  composition: ">=2.0"
+  composition: ">=1.0"
 services: []
 `
 	if err := os.WriteFile(filepath.Join(hostDir, "module.package.codefly.yaml"), []byte(packageManifest), 0o644); err != nil {

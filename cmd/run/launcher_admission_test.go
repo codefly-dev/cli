@@ -15,17 +15,18 @@ import (
 	"time"
 
 	agentservices "github.com/codefly-dev/core/agents/services"
-	runtimev0 "github.com/codefly-dev/core/generated/go/codefly/services/runtime/v0"
+	runtimev1 "github.com/codefly-dev/core/generated/go/codefly/services/runtime/v1"
 	coreservices "github.com/codefly-dev/core/services"
 	"google.golang.org/grpc/credentials/insecure"
 
 	compositionv1 "github.com/codefly-dev/authority/libraries/authority-client/go/gen/host/composition/v1"
 	solutionhost "github.com/codefly-dev/authority/libraries/solutionhost/go"
+	"github.com/codefly-dev/cli/pkg/composition"
 	"github.com/codefly-dev/cli/pkg/gitops"
 	"github.com/codefly-dev/cli/pkg/orchestration"
 	"github.com/codefly-dev/cli/pkg/run/identity"
 	"github.com/codefly-dev/cli/pkg/solutionrun"
-	basev0 "github.com/codefly-dev/core/generated/go/codefly/base/v0"
+	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/wool"
 	"github.com/stretchr/testify/require"
@@ -38,7 +39,7 @@ type admissionFlow struct {
 }
 
 func (f *admissionFlow) LocalAuthorityServices() []string { return f.selected }
-func (f *admissionFlow) ReadyEndpointCarriers(_ context.Context, module string, _ *basev0.NetworkAccess, ready []string) (map[string]string, error) {
+func (f *admissionFlow) ReadyEndpointCarriers(_ context.Context, module string, _ *basev1.NetworkAccess, ready []string) (map[string]string, error) {
 	carriers := map[string]string{}
 	for _, unique := range ready {
 		ref, _ := resources.ParseServiceWithOptionalModule(unique)
@@ -80,7 +81,7 @@ func admissionLauncher(t *testing.T) (*launcher, *admissionPeer) {
 	workspace = composeModule(t, workspace, "beta")
 	for _, name := range []string{"alpha", "beta"} {
 		dir := filepath.Join(workspace.Dir(), "modules", name)
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "module.package.codefly.yaml"), []byte("kind: module-package\nschema: codefly/module-package/v2\nid: example/"+name+"\nversion: 1.0.0\nminimum-codefly-version: '>=0.0.0'\nartifact-roots: [services]\ncontracts:\n  composition: '>=1.0'\n"), 0600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "module.package.codefly.yaml"), []byte("kind: module-package\nschema: codefly/module-package/v1\nid: example/"+name+"\nversion: 1.0.0\nminimum-codefly-version: '>=0.0.0'\nartifact-roots: [services]\ncontracts:\n  composition: '>=1.0'\n"), 0600))
 		path := filepath.Join(dir, "services", "api", resources.ServiceConfigurationName)
 		body, err := os.ReadFile(path)
 		require.NoError(t, err)
@@ -190,7 +191,7 @@ func TestNativeAuthorityOrdersHostWithoutAuthoredDependency(t *testing.T) {
 	service, err := module.LoadServiceFromName(t.Context(), "api")
 	require.NoError(t, err)
 	flow, err := orchestration.NewFlow(t.Context(), workspace, module, service, cluster.env, orchestration.RunMode,
-		orchestration.WithRunModuleClosure("alpha"), NativeAuthorityPrerequisites(cluster.env, resources.RuntimeContextNative))
+		orchestration.WithRunModuleClosure("alpha"), NativeAuthorityPrerequisites(cluster.env))
 	require.NoError(t, err)
 	run, err := flow.World().Dependencies.ForStage(resources.StageRun)
 	require.NoError(t, err)
@@ -346,18 +347,18 @@ func TestRuntimeOverridesDoNotIssueOrRestoreCredentials(t *testing.T) {
 // A real Runner and the real launcher share a World here. The controlled peer
 // observes signed delivery before the actual Runtime.Start RPC.
 type admittedRuntimePeer struct {
-	runtimev0.UnimplementedRuntimeServer
+	runtimev1.UnimplementedRuntimeServer
 	composition   *admissionPeer
 	starts, stops atomic.Int32
 }
 
-func (p *admittedRuntimePeer) Load(context.Context, *runtimev0.LoadRequest) (*runtimev0.LoadResponse, error) {
-	return &runtimev0.LoadResponse{Status: &runtimev0.LoadStatus{State: runtimev0.LoadStatus_READY}}, nil
+func (p *admittedRuntimePeer) Load(context.Context, *runtimev1.LoadRequest) (*runtimev1.LoadResponse, error) {
+	return &runtimev1.LoadResponse{Status: &runtimev1.LoadStatus{State: runtimev1.LoadStatus_READY}}, nil
 }
-func (p *admittedRuntimePeer) Init(context.Context, *runtimev0.InitRequest) (*runtimev0.InitResponse, error) {
-	return &runtimev0.InitResponse{Status: &runtimev0.InitStatus{State: runtimev0.InitStatus_READY}}, nil
+func (p *admittedRuntimePeer) Init(context.Context, *runtimev1.InitRequest) (*runtimev1.InitResponse, error) {
+	return &runtimev1.InitResponse{Status: &runtimev1.InitStatus{State: runtimev1.InitStatus_READY}}, nil
 }
-func (p *admittedRuntimePeer) Start(_ context.Context, req *runtimev0.StartRequest) (*runtimev0.StartResponse, error) {
+func (p *admittedRuntimePeer) Start(_ context.Context, req *runtimev1.StartRequest) (*runtimev1.StartResponse, error) {
 	if len(p.composition.snapshots()) < 2 {
 		return nil, fmt.Errorf("Start preceded selected declarations")
 	}
@@ -365,11 +366,11 @@ func (p *admittedRuntimePeer) Start(_ context.Context, req *runtimev0.StartReque
 		return nil, err
 	}
 	p.starts.Add(1)
-	return &runtimev0.StartResponse{Status: &runtimev0.StartStatus{State: runtimev0.StartStatus_STARTED}}, nil
+	return &runtimev1.StartResponse{Status: &runtimev1.StartStatus{State: runtimev1.StartStatus_STARTED}}, nil
 }
-func (p *admittedRuntimePeer) Stop(context.Context, *runtimev0.StopRequest) (*runtimev0.StopResponse, error) {
+func (p *admittedRuntimePeer) Stop(context.Context, *runtimev1.StopRequest) (*runtimev1.StopResponse, error) {
 	p.stops.Add(1)
-	return &runtimev0.StopResponse{Status: &runtimev0.StopStatus{State: runtimev0.StopStatus_SUCCESS}}, nil
+	return &runtimev1.StopResponse{Status: &runtimev1.StopStatus{State: runtimev1.StopStatus_SUCCESS}}, nil
 }
 
 func TestRunnerFailureReplacesLauncherRoutes(t *testing.T) {
@@ -389,7 +390,7 @@ func TestRunnerFailureReplacesLauncherRoutes(t *testing.T) {
 	require.NoError(t, err)
 	peer := &admittedRuntimePeer{composition: composition}
 	server := grpc.NewServer()
-	runtimev0.RegisterRuntimeServer(server, peer)
+	runtimev1.RegisterRuntimeServer(server, peer)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
 	conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -421,11 +422,21 @@ func TestRunnerFailureReplacesLauncherRoutes(t *testing.T) {
 		return ready
 	}
 	require.Eventually(t, latestReady, time.Second, time.Millisecond)
+	// A file-triggered restart stops the already-serving process and inits
+	// the same native runner before asking the host to admit its new start.
+	_, err = runner.Stop(t.Context())
+	require.NoError(t, err)
+	_, err = runner.Init(t.Context())
+	require.NoError(t, err)
+	_, err = runner.Start(t.Context())
+	require.NoError(t, err)
+	require.EqualValues(t, 2, peer.starts.Load())
+	require.Eventually(t, latestReady, time.Second, time.Millisecond)
 	runner.WithOutputEnv(t.TempDir())
 	_, err = runner.Start(t.Context())
 	require.Error(t, err, "request preparation fails after stopping the previous process")
-	require.EqualValues(t, 1, peer.starts.Load())
-	require.EqualValues(t, 1, peer.stops.Load())
+	require.EqualValues(t, 2, peer.starts.Load())
+	require.EqualValues(t, 2, peer.stops.Load())
 	require.Eventually(t, func() bool { return !latestReady() }, time.Second, time.Millisecond)
 	_, projected = cluster.vouch.Projected("alpha/api")
 	require.False(t, projected)
@@ -536,6 +547,42 @@ esac
 	ran, err := os.ReadFile(builds)
 	require.NoError(t, err)
 	require.Equal(t, 1, strings.Count(string(ran), "build"), "unchanged inputs reuse the retained bundle")
+
+	// Both modules have been admitted. A backend restart must keep serving
+	// alpha's already-delivered page until its next ready frontend delivery.
+	api, err := workspace.LoadService(t.Context(), &resources.ServiceWithModule{Module: "beta", Name: "api"})
+	require.NoError(t, err)
+	finish, err := admitRuntimeAttempt(t, cluster, api)
+	require.NoError(t, err)
+	finish(true)
+	require.Eventually(t, func() bool {
+		for _, snapshot := range peer.snapshots() {
+			if snapshot.Alias == "beta" && len(snapshot.Endpoints) > 0 {
+				return true
+			}
+		}
+		return false
+	}, time.Second, time.Millisecond)
+	require.NoError(t, os.WriteFile(filepath.Join(remote, "Page.tsx"), []byte("edited"), 0o600))
+	finish, err = admitRuntimeAttempt(t, cluster, api)
+	require.NoError(t, err)
+	finish(true)
+	ran, err = os.ReadFile(builds)
+	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(string(ran), "build"), "restarting beta should not build alpha's edited frontend")
+	require.NoError(t, cluster.deliver(t.Context(), "alpha"))
+	ran, err = os.ReadFile(builds)
+	require.NoError(t, err)
+	require.Equal(t, 2, strings.Count(string(ran), "build"), "alpha still publishes its own changes")
+	cache := composition.ArtifactCacheDir(cluster.composed().Dir())
+	require.NoError(t, os.Remove(filepath.Join(cache, strings.TrimPrefix(string(pages["alpha"].Digest), "sha256:"))))
+	finish, err = admitRuntimeAttempt(t, cluster, api)
+	require.NoError(t, err)
+	finish(true)
+	ran, err = os.ReadFile(builds)
+	require.NoError(t, err)
+	require.Equal(t, 3, strings.Count(string(ran), "build"), "a missing archive must be rebuilt before admission")
+	require.True(t, cluster.frontendRetained(string(pages["alpha"].Digest)))
 }
 
 // A page the host bundles is admitted with the module, as a remote page is:

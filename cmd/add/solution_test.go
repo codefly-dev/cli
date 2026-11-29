@@ -200,7 +200,7 @@ func TestThePackagePublishesTheBackendAndNotTheShell(t *testing.T) {
 		t.Fatalf("published services = %+v, want only %s", packaged.Services, solutionEntryService)
 	}
 	// The contract ranges are derived from what core supports, never typed.
-	if packaged.Contracts[composition.ContractComposition] != ">=2.0.0 <3.0.0" {
+	if packaged.Contracts[composition.ContractComposition] != ">=1.0.0 <2.0.0" {
 		t.Fatalf("composition contract = %q, want the range derived from core's supported majors",
 			packaged.Contracts[composition.ContractComposition])
 	}
@@ -540,8 +540,8 @@ func TestTheLocalRunNamesTheEdge(t *testing.T) {
 // the fragment seats the fixture's one cast on the installation's own roles
 // (alice installs and owns, dana is admin, carol is user; bob is seated
 // nowhere and refused by name, "<person> holds no role on <solution>"). It is
-// schema v2, which the authority's parser reads back, and it grants no
-// organisation role anything: schema v1 and a roles section are refused.
+// schema v1, which the authority's parser reads back, and it grants no
+// organisation role anything: a roles section is refused.
 func TestTheInstallationAdmitsTheFixturesPeople(t *testing.T) {
 	fragment := fixtureComposition("notes")
 	doc, err := fixturecomposition.Decode([]byte(fragment))

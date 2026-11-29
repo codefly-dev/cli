@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codefly-dev/core/localsource"
+
 	"github.com/Masterminds/semver"
 	"github.com/codefly-dev/cli/pkg/gh"
 	corecomposition "github.com/codefly-dev/core/composition"
@@ -64,6 +66,9 @@ type PinnedResolution struct {
 // content-addressed module cache. It fails closed — any resolution, network,
 // or verification error is returned rather than falling back silently.
 func ResolvePinnedModule(ctx context.Context, workspaceDir string, ref *resources.ModuleReference) (*PinnedResolution, error) {
+	if err := requirePublishedSources(ctx, "verified package resolution"); err != nil {
+		return nil, err
+	}
 	if commit, ok := CommitPin(ref.Version); ok {
 		// Said by name rather than as "not a valid semantic version": the pin is
 		// well-formed, it just names something no package is published for.
@@ -868,6 +873,9 @@ const ResolutionRecordName = "codefly.local.resolved.yaml"
 type ResolutionMode string
 
 const (
+	// ResolutionModeLocal reads a selected branch checkout.
+	ResolutionModeLocal ResolutionMode = "local-worktree"
+
 	// ResolutionModeVerified: pulled from the producer's signed module package
 	// and checked against the workspace's `module-trust` policy.
 	ResolutionModeVerified ResolutionMode = "verified"
@@ -904,7 +912,7 @@ const (
 // Unverified reports whether mode materializes the module by cloning its source
 // — nothing signature- or digest-checked — however that clone was selected.
 func (mode ResolutionMode) Unverified() bool {
-	return mode == ResolutionModeGit || mode == ResolutionModeDeclaredGit || mode == ResolutionModeCommit
+	return mode == ResolutionModeGit || mode == ResolutionModeDeclaredGit || mode == ResolutionModeCommit || mode == ResolutionModeLocal
 }
 
 // SelectedByOverlay reports whether mode was chosen by a machine-local overlay
@@ -1081,4 +1089,15 @@ func ResolutionModeFor(ref *resources.ModuleReference, directive *resources.Modu
 	default:
 		return ResolutionModeVerified
 	}
+}
+
+func requirePublishedSources(ctx context.Context, operation string) error {
+	selection, err := localsource.FromEnv(ctx)
+	if err != nil {
+		return err
+	}
+	if selection != nil {
+		return fmt.Errorf("%s requires published sources; disable local source selection", operation)
+	}
+	return nil
 }

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/codefly-dev/cli/pkg/localnpm"
 	corecomposition "github.com/codefly-dev/core/composition"
 	"github.com/codefly-dev/core/resources"
 )
@@ -112,6 +113,10 @@ func BuildFrontendBundle(ctx context.Context, module *resources.Module, destinat
 }
 
 func buildFrontendBundle(ctx context.Context, module *resources.Module, destination string, stage func(context.Context, *resources.Module, string) (string, string, error)) error {
+	return buildFrontendBundleMode(ctx, module, destination, stage, false)
+}
+
+func buildFrontendBundleMode(ctx context.Context, module *resources.Module, destination string, stage func(context.Context, *resources.Module, string) (string, string, error), local bool) error {
 	project, err := FrontendProject(module)
 	if err != nil {
 		return err
@@ -137,15 +142,19 @@ func buildFrontendBundle(ctx context.Context, module *resources.Module, destinat
 	if !buildPath.MatchString(workdir) || !buildPath.MatchString(bundle) {
 		return fmt.Errorf("%s: the frontend path %s holds a character a build path may not carry", module.Name, path.Join(component, project))
 	}
-	dockerfile := fmt.Sprintf("FROM %s AS build\nWORKDIR /source\nCOPY [\".\", \".\"]\nWORKDIR %s\nRUN [\"sh\", \"-c\", \"npm ci && npm run build\"]\nFROM scratch\nCOPY --from=build [\"%s/\", \"/\"]\n",
-		FrontendBuilderImage, workdir, bundle)
+	install := "npm ci"
+	if local {
+		install = "node " + localnpm.Installer
+	}
+	dockerfile := fmt.Sprintf("FROM %s AS build\nWORKDIR /source\nCOPY [\".\", \".\"]\nWORKDIR %s\nRUN [\"sh\", \"-c\", \"%s && npm run build\"]\nFROM scratch\nCOPY --from=build [\"%s/\", \"/\"]\n",
+		FrontendBuilderImage, workdir, install, bundle)
 	//nolint:gosec // G204: fixed docker executable, separate arguments, no shell; the Dockerfile arrives on stdin.
 	command := exec.CommandContext(ctx, "docker", "build", "--progress=plain", "--file", "-", "--output", "type=local,dest="+destination, root)
 	command.Stdin = strings.NewReader(dockerfile)
 	var output bytes.Buffer
 	command.Stdout, command.Stderr = &output, &output
 	if err = command.Run(); err != nil {
-		return fmt.Errorf("build the frontend of %s in %s (npm ci && npm run build in %s): %w\n%s", module.Name, FrontendBuilderImage, path.Join(component, project), err, tail(output.String(), 40))
+		return fmt.Errorf("build the frontend of %s in %s (%s && npm run build in %s): %w\n%s", module.Name, FrontendBuilderImage, install, path.Join(component, project), err, tail(output.String(), 40))
 	}
 	manifest, err := os.Stat(filepath.Join(destination, FrontendBundleManifest))
 	if err != nil || !manifest.Mode().IsRegular() {

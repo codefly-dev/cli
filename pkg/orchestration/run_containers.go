@@ -2,6 +2,7 @@ package orchestration
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -107,14 +108,30 @@ var otherRunsLive = func(ctx context.Context, world *World) bool {
 // running endpoints, and a stopped container whose network is removed can never
 // start again. A variable so a test can stand in for the engine.
 var removeRunNetwork = func(ctx context.Context, name string) (bool, error) {
+	return inspectUnusedNetwork(ctx, name, false, true, "", "")
+}
+
+// RecoverUnusedNetwork previews or removes a single explicitly identified,
+// Codefly-owned network that no container, including a stopped one, uses.
+func RecoverUnusedNetwork(ctx context.Context, id string, remove bool) (bool, error) {
+	if len(id) != 64 || id != strings.ToLower(id) {
+		return false, errors.New("expected a full lowercase 64-hex Docker network ID")
+	}
+	if _, err := hex.DecodeString(id); err != nil {
+		return false, errors.New("expected a full lowercase 64-hex Docker network ID")
+	}
+	return inspectUnusedNetwork(ctx, id, true, remove, "", "")
+}
+
+func inspectUnusedNetwork(ctx context.Context, ref string, exactID, remove bool, scope, namespace string) (bool, error) {
 	cli, err := dockerrun.NewClient()
 	if err != nil {
 		return false, err
 	}
 	defer cli.Close()
-	removeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	removeCtx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	inspected, err := cli.NetworkInspect(removeCtx, name, client.NetworkInspectOptions{})
+	inspected, err := cli.NetworkInspect(removeCtx, ref, client.NetworkInspectOptions{})
 	if errdefs.IsNotFound(err) {
 		return false, nil
 	}
@@ -122,22 +139,54 @@ var removeRunNetwork = func(ctx context.Context, name string) (bool, error) {
 		return false, err
 	}
 	inspect := inspected.Network
+	if exactID && (inspect.ID != ref || inspect.Name == "" || inspect.Labels[dockerrun.LabelCodeflyName] != inspect.Name) {
+		return false, nil
+	}
+	if scope != "" {
+		if recorded := inspect.Labels[dockerrun.LabelCodeflyRecoveryScope]; recorded != "" && recorded != scope {
+			return false, nil
+		}
+		if recorded := inspect.Labels[dockerrun.LabelCodeflyRecoveryNamespace]; recorded != "" && recorded != namespace {
+			return false, nil
+		}
+	}
 	if inspect.Labels[dockerrun.LabelCodeflyOwner] != ownedLabel || len(inspect.Containers) > 0 {
 		return false, nil
 	}
-	// By name as well as id (the engine ORs them): a container created but
-	// never started records its network by name alone.
-	attached, err := cli.ContainerList(removeCtx, client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("network", inspect.ID).Add("network", inspect.Name)})
+	// The engine's network filter can omit a created or stopped container,
+	// even with All set: before start it may have only a network name and
+	// an empty endpoint ID. Read all container configurations before removal.
+	attached, err := cli.ContainerList(removeCtx, client.ContainerListOptions{All: true})
 	if err != nil {
 		return false, err
 	}
-	if len(attached.Items) > 0 {
-		return false, nil
+	for i := range attached.Items {
+		if containerReferencesNetwork(&attached.Items[i], inspect.ID, inspect.Name) {
+			return false, nil
+		}
+	}
+	if !remove {
+		return true, nil
 	}
 	if _, err = cli.NetworkRemove(removeCtx, inspect.ID, client.NetworkRemoveOptions{}); err != nil && !errdefs.IsNotFound(err) {
 		return false, err
 	}
 	return true, nil
+}
+
+func containerReferencesNetwork(c *container.Summary, id, name string) bool {
+	mode := string(c.HostConfig.NetworkMode)
+	if mode == id || mode == name {
+		return true
+	}
+	if c.NetworkSettings != nil {
+		for key, endpoint := range c.NetworkSettings.Networks {
+			if key == name || key == id || (endpoint != nil && endpoint.NetworkID == id) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // runNetworks is every network a container of this run was attached to, noted
@@ -210,12 +259,21 @@ func (flow *Flow) RemoveNetworksThisRunLeftEmpty(ctx context.Context) ([]string,
 	if flow == nil || flow.world == nil || flow.world.Workspace == nil {
 		return nil, nil
 	}
-	noted := flow.world.networks.sorted()
-	if len(noted) == 0 || otherRunsLive(ctx, flow.world) {
-		return nil, nil
-	}
 	var removed []string
 	var failures []error
+	env := flow.world.Env
+	if env != nil && env.Disposable && env.NamingScope != "" && slices.ContainsFunc(flow.SelectableRuntimeContexts(), ReachesDocker) {
+		scope, namespace, ok := strings.Cut(flow.containerRecoveryIdentity, ":")
+		if ok && scope != "" && namespace != "" {
+			ids, err := reclaimDisposableNetworks(ctx, scope, namespace)
+			removed = append(removed, ids...)
+			failures = append(failures, err)
+		}
+	}
+	noted := flow.world.networks.sorted()
+	if len(noted) == 0 || otherRunsLive(ctx, flow.world) {
+		return removed, errors.Join(failures...)
+	}
 	for _, name := range noted {
 		gone, err := removeRunNetwork(ctx, name)
 		if err != nil {
