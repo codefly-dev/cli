@@ -352,7 +352,9 @@ func TestRunAgentReleaseClosedUnmergedBranchGoneOpensNewPR(t *testing.T) {
 	initAgentRepo(t, dir, "0.1.0")
 	noGate(t)
 
+	var prsCreated int
 	server := fakeGitHub(t, fakeGitHubState{
+		prsCreated: &prsCreated,
 		listByHead: map[string]string{"release/v0.1.1": closedUnmergedList},
 		createPR:   `{"number":231,"state":"open","html_url":"https://github.com/x/y/pull/231"}`,
 	})
@@ -360,6 +362,10 @@ func TestRunAgentReleaseClosedUnmergedBranchGoneOpensNewPR(t *testing.T) {
 
 	if err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true}); err != nil {
 		t.Fatalf("runAgentRelease = %v, want a fresh PR for v0.1.1 when the closed PR's branch is gone", err)
+	}
+	// Returning without an error is not opening a pull request.
+	if prsCreated != 1 {
+		t.Fatalf("%d pull requests were opened, want the one fresh PR", prsCreated)
 	}
 }
 
@@ -394,8 +400,10 @@ func TestRunAgentReleaseOpenPRIsResumed(t *testing.T) {
 	noGate(t)
 
 	var refCreated bool
+	var prsCreated int
 	server := fakeGitHub(t, fakeGitHubState{
 		refCreated: &refCreated,
+		prsCreated: &prsCreated,
 		listByHead: map[string]string{"release/v0.1.1": `[{"number":9,"state":"open","html_url":"https://github.com/x/y/pull/9"}]`},
 	})
 	useFakeGitHub(t, server)
@@ -405,6 +413,11 @@ func TestRunAgentReleaseOpenPRIsResumed(t *testing.T) {
 	}
 	if refCreated {
 		t.Fatal("tagged while the PR was still open")
+	}
+	// Resumed, not replaced: a second pull request for the same release is
+	// exactly what resuming exists to prevent.
+	if prsCreated != 0 {
+		t.Fatalf("%d pull requests were opened beside the open one", prsCreated)
 	}
 }
 
@@ -672,6 +685,9 @@ type fakeGitHubState struct {
 	getPRStatus int
 	mergeSHA    string
 
+	// prsCreated counts the pull requests POST /pulls opened.
+	prsCreated *int
+
 	capturedRefSHA *string
 	// capturedRef receives the ref POST /git/refs created ("refs/tags/v0.1.1").
 	capturedRef *string
@@ -709,6 +725,9 @@ func fakeGitHub(t *testing.T, state fakeGitHubState) *httptest.Server {
 				w.WriteHeader(state.createPRStatus)
 				_, _ = io.WriteString(w, `{"message":"cannot create pull request"}`)
 				return
+			}
+			if state.prsCreated != nil {
+				*state.prsCreated++
 			}
 			body := state.createPR
 			if body == "" {
@@ -874,13 +893,15 @@ func TestRunAgentReleaseManifestAtTagBumpsNormally(t *testing.T) {
 		return nil, nil
 	}
 	t.Cleanup(func() { runReleaseGate = restore })
+	// Restored to what it was: the cleanup used to install a second stand-in
+	// that answered false, which every later test of this binary then ran
+	// against in place of the real attestation.
+	restoreAttestation := attestMergedCommit
 	attestMergedCommit = func(context.Context, *releaseTarget, string) (bool, error) {
 		t.Fatal("attestation consulted for a manifest that is not above the tag")
 		return false, nil
 	}
-	t.Cleanup(func() {
-		attestMergedCommit = func(context.Context, *releaseTarget, string) (bool, error) { return false, nil }
-	})
+	t.Cleanup(func() { attestMergedCommit = restoreAttestation })
 
 	var refCreated bool
 	useFakeGitHub(t, fakeGitHub(t, fakeGitHubState{refCreated: &refCreated}))

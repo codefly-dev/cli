@@ -138,6 +138,16 @@ func renderedVolumeOf(t *testing.T, destination, service, volume string) (map[st
 // unit, keyed by variable name.
 func renderedContainerEnv(t *testing.T, destination, service, container string) map[string]map[string]any {
 	t.Helper()
+	env, _ := renderedContainerNamed(t, destination, service, container)
+	return env
+}
+
+// renderedContainerNamed is the environment of one rendered container, and whether
+// the render holds that container at all. A check that a container is told
+// nothing has to know the container is there: looked up under a name the
+// fixture does not use, "told nothing" was true of every render.
+func renderedContainerNamed(t *testing.T, destination, service, container string) (map[string]map[string]any, bool) {
+	t.Helper()
 	manifests, err := overlayManifests(filepath.Join(destination, "services", service, "overlays", "prod"))
 	if err != nil {
 		t.Fatal(err)
@@ -159,12 +169,10 @@ func renderedContainerEnv(t *testing.T, destination, service, container string) 
 					env[name] = variable
 				}
 			}
-			return env
+			return env, true
 		}
 	}
-	// An absent container is not a failure: a single-container fixture has no
-	// sidecar, and a caller asserting "told nothing" reads an empty set.
-	return nil
+	return nil, false
 }
 
 // TestAnIdentityWorkloadIsToldWhereItsTokenIs is the Aurora gateway failure:
@@ -217,11 +225,15 @@ func TestAnIdentityWorkloadIsToldWhereItsTokenIs(t *testing.T) {
 				t.Errorf("%s carries valueFrom %v, want no source for a literal path", WorkloadTokenFileVariable, source)
 			}
 
-			// Only the container that holds the token is told about it.
-			if sidecar := renderedContainerEnv(t, destination, "api", "sidecar"); len(sidecar) > 0 {
-				if _, leaked := sidecar[WorkloadTokenFileVariable]; leaked {
-					t.Error("the sidecar is told where a token it does not mount is")
-				}
+			// Only the container that holds the token is told about it. The
+			// sidecar of these fixtures is the proxy container; the
+			// single-container fixture has none.
+			sidecar, present := renderedContainerNamed(t, destination, "api", "proxy")
+			if wantSidecar := name != "a single-container agent"; present != wantSidecar {
+				t.Fatalf("the render holds a proxy container: %v, want %v", present, wantSidecar)
+			}
+			if _, leaked := sidecar[WorkloadTokenFileVariable]; leaked {
+				t.Error("the sidecar is told where a token it does not mount is")
 			}
 		})
 	}
@@ -249,7 +261,13 @@ func TestAServiceWithoutAnIdentityIsToldNoTokenPath(t *testing.T) {
 	if volume, _ := renderedVolumeOf(t, destination, "worker", identityTokenVolume); volume != nil {
 		t.Fatal("a service with no identity projects a token")
 	}
-	if _, told := renderedContainerEnv(t, destination, "worker", "api")[WorkloadTokenFileVariable]; told {
+	// The worker's container is named after it (the fixture renames it), and
+	// it has to be there for "told nothing" to say anything.
+	worker, present := renderedContainerNamed(t, destination, "worker", "worker")
+	if !present {
+		t.Fatal("the render holds no worker container to check")
+	}
+	if _, told := worker[WorkloadTokenFileVariable]; told {
 		t.Error("a service with no identity is told where a token it does not have is")
 	}
 }
