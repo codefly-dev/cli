@@ -319,6 +319,11 @@ type compositionRemovals struct {
 	withdraw map[string]deliveredManifest
 }
 
+// any reports whether the composition removes or withdraws anything.
+func (removals compositionRemovals) any() bool {
+	return len(removals.removed) > 0 || len(removals.withdraw) > 0
+}
+
 // judgeCompositionRemovals is the one step a publication takes on the
 // composition's word: it reads the base's cell file, judges the checkout's
 // claim against it and removes from the clone the delivered trees that claim
