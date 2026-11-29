@@ -70,6 +70,10 @@ func writeMarker(path, value string) error {
 }
 
 func main() {
+	if usage := os.Getenv("TEST_SOURCE_USAGE"); usage != "" {
+		agents.Serve(agents.PluginRegistration{Agent: &usageAgent{usage: usage}, Code: &usageCode{}})
+		return
+	}
 	if marker := os.Getenv("TEST_SOURCE_STARTED"); marker != "" {
 		if err := writeMarker(marker, "started"); err != nil {
 			panic(err)

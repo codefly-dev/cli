@@ -17,7 +17,7 @@ require (
 	github.com/codefly-dev/authority/libraries/fixture-composition/go v0.0.0-20261126210708-4135e4254c09
 	github.com/codefly-dev/authority/libraries/hop/go v0.2.1-0.20261126210708-4135e4254c09
 	github.com/codefly-dev/authority/libraries/solutionhost/go v0.0.0-20261126210708-4135e4254c09
-	github.com/codefly-dev/core v0.19.38-0.20261127191608-9af08e8bd300
+	github.com/codefly-dev/core v0.19.39-0.20261129152533-accf3698051f
 	github.com/codefly-dev/golor v0.1.3
 	github.com/codefly-dev/llm v0.1.7
 	github.com/codefly-dev/sdk-go/workcontext v0.1.1-0.20261127001411-40b305889836

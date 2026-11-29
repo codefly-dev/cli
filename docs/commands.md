@@ -1019,7 +1019,11 @@ behaves differently from `run`:
 
 | Flag | Description |
 |------|-------------|
-| `--temporary-ports` | **On by default here**, where `run` defaults it off. Each invocation takes ephemeral ports plus a generated naming scope isolating its agents, containers and runtime state — overriding any scope the environment declares — so two concurrent `codefly test` runs in one workspace cannot collide. Pass `--temporary-ports=false` to keep the declared scope and deterministic names, or `--naming-scope` to name the scope yourself |
+| `--temporary-ports` | **On by default here**, where `run` defaults it off. Each invocation takes ephemeral ports plus a generated naming scope isolating its agents, containers and runtime state — overriding any scope the environment declares — so two concurrent `codefly test` runs in one workspace cannot collide. After the agents exit, the CLI reclaims the generated scope’s runtime data on both success and failure. Pass `--temporary-ports=false` to keep the declared scope and deterministic names, or `--naming-scope` to name the scope yourself |
+
+For repeated local test runs, let the CLI generate the scope. Passing a new
+explicit `--naming-scope` on each run leaves a separate persistent database
+for each name. Reuse a stable name when the data should survive between runs.
 
 A suite whose agent advertises `START_DEPENDENCIES` or `NONE` never starts the
 service under test. The fixture and the process override
@@ -1030,6 +1034,61 @@ input that cannot follow, because the exported environment is composed inside
 Start — only there are the origin's endpoints and its dependencies' connections
 final — so Codefly refuses that combination rather than writing a file that
 silently omits them.
+
+### `codefly lint usage [name]`
+
+Check a service against the usage contracts of what it consumes.
+
+```bash
+codefly lint usage backend/api
+codefly lint usage backend/api --json
+```
+
+A service agent may publish a **usage contract** (`codefly/usage/v1`, read by
+core's `contracts/usage`): the rules for code that consumes the services it
+manages, each with a reason and what to do instead. `codefly lint usage`:
+
+1. gathers the contract of the service's own agent and of the agent of every
+   workspace service it declares under `service-dependencies`, each agent
+   asked once. External dependencies are provided outside the workspace;
+2. asks the service's language plugin for its semantic index
+   (`Code.GetSemanticIndex`). Source inspection also works for services
+   without a runtime listener;
+3. reports every place a rule's `detect` clause matches, with the rule's
+   reason and its alternative.
+
+```
+store/open.go:12:9: error PG-OPEN-001 call: database/sql.Open
+  Open the database through postgres.Open, never a driver (codefly.dev/postgres:0.0.151)
+  why: A pool or connection opened with a driver carries no tenant or user identity ...
+  do:  Call postgres.Open with the read-only and the read-write connection ...
+```
+
+A finding of severity `error` fails the command; a `warn` is reported and
+does not.
+
+The command also fails, with exit status 1, when the check is **incomplete**
+and a rule could have matched in what went unread. Two things make it so: a
+source file the plugin could not inspect, and a plugin whose analyzer does not
+project calls outside functions and methods (module top-level statements,
+package-level initializers), which is every plugin built before core recorded
+them. The partial report is printed first, findings included; it is not a pass.
+When the plugin cannot identify the language of unread source, any detect
+clause can make the check incomplete. A partial index with known languages
+can pass when none of its rules applies to those languages.
+
+What it does not do yet:
+
+- It reads dependencies on **services**. A solution's consumed **modules**
+  are not read, and an interface-only dependency names no agent to ask.
+- A call through an import alias (`import pg "…/pgxpool"`) or of a name
+  imported on its own (`from psycopg import connect`) is missed, never
+  guessed: the index records calls as written.
+- There is no exception file, and `codefly lint service` does not run this
+  check.
+
+[`codefly sync usage`](#sync-usage) writes the same rules into the service's
+`AGENTS.md`.
 
 ### `codefly test solution`
 
@@ -3139,7 +3198,53 @@ Synchronize service configurations with dependencies.
 codefly sync service api                # Sync a service with its dependencies
 codefly sync library-dependencies       # Sync library dependencies
 codefly sync solution-sdk --language python --apply-dependencies  # Aggregate api.consumes into one solution SDK
+codefly sync usage api                  # Write the usage rules of what a service consumes into its AGENTS.md
 ```
+
+#### sync usage
+
+```bash
+codefly sync usage backend/api           # write or refresh the block
+codefly sync usage backend/api --check   # CI drift gate: write nothing, fail when not current
+```
+
+Renders the usage rules of what a service consumes (the same contracts
+[`codefly lint usage`](#codefly-lint-usage-name) checks) into the service's
+`AGENTS.md`, one line per rule, between two markers:
+
+```markdown
+<!-- codefly:usage:begin — generated by `codefly sync usage`; do not edit between these markers -->
+## Usage rules of what this service consumes
+...
+### codefly.dev/postgres:0.0.151 (dependency backend/store)
+- **PG-OPEN-001** *(checked)* Open the database through postgres.Open, never a driver. Do: ... Don't: ...
+<!-- codefly:usage:end -->
+```
+
+A coding agent reads `AGENTS.md` without being asked, so this is how it learns
+a rule exists before it writes the code; the reason and the alternative are
+printed by `codefly lint usage` where a rule is broken. `*(checked)*` marks a
+rule a linter can detect.
+
+Everything outside the markers is the service's own and is kept. The block is
+appended when the file has none, replaced in place when it has one, and removed
+when nothing the service consumes publishes a contract; no file is created just
+to say so.
+
+Run sync in the module's owning workspace to write guidance. A composing
+workspace can inspect a pinned module with `--check`.
+
+A marker is a line that is exactly the marker, outside a fenced code block;
+marker text quoted in a sentence or shown in an example is the service's own
+text. A file holds no marker, or one beginning followed by one end. Anything
+else — a beginning with no end, two beginnings, an end first — is refused
+before a byte is changed, because replacing between markers that do not pair
+would delete what a person wrote between them. Close any unfinished code fence
+before adding a generated block. The generator folds contract text onto one
+line and keeps summaries from opening a code fence.
+
+Not done yet: `codefly sync service` does not run this, and a stale block does
+not fail `codefly lint usage`.
 
 #### sync solution-sdk
 
