@@ -28,18 +28,18 @@ func summary(id string, pid int, created time.Time, invocation string) container
 func TestOnlyContainersThisRunsAgentsCreatedAreItsOwn(t *testing.T) {
 	started := time.Unix(1_800_000_000, 0)
 	var agents spawnedAgents
-	agents.add(4100)
-	agents.add(4200)
+	agents.add(999994100)
+	agents.add(999994200)
 	for name, tc := range map[string]struct {
 		c    container.Summary
 		want bool
 	}{
-		"created by one of this run's agents":     {summary("ours", 4100, started.Add(time.Second), ""), true},
-		"created in the run's first second":       {summary("ours-early", 4200, started, ""), true},
-		"by another agent":                        {summary("theirs", 5100, started.Add(time.Second), ""), false},
-		"before the run started (a recycled pid)": {summary("adopted", 4100, started.Add(-time.Hour), ""), false},
-		"a ledgered (data) container of this run": {summary("ledger", 4100, started.Add(time.Second), "inv-1"), false},
-		"with no owner label":                     {container.Summary{ID: "bare", Created: started.Add(time.Second).Unix(), Labels: map[string]string{dockerrun.LabelCodeflySession: "4100"}}, false},
+		"created by one of this run's agents":     {summary("ours", 999994100, started.Add(time.Second), ""), true},
+		"created in the run's first second":       {summary("ours-early", 999994200, started, ""), true},
+		"by another agent":                        {summary("theirs", 999995100, started.Add(time.Second), ""), false},
+		"before the run started (a recycled pid)": {summary("adopted", 999994100, started.Add(-time.Hour), ""), false},
+		"a ledgered (data) container of this run": {summary("ledger", 999994100, started.Add(time.Second), "inv-1"), false},
+		"with no owner label":                     {container.Summary{ID: "bare", Created: started.Add(time.Second).Unix(), Labels: map[string]string{dockerrun.LabelCodeflySession: "999994100"}}, false},
 		"with a session label that is not a pid":  {summary("odd", 0, started.Add(time.Second), ""), false},
 	} {
 		if tc.c.ID == "odd" {
@@ -85,13 +85,13 @@ func failedRunFlow(t *testing.T, started time.Time, listed []container.Summary, 
 func TestAFailedRunRemovesOnlyTheContainersItCreated(t *testing.T) {
 	started := time.Unix(1_800_000_000, 0)
 	listed := []container.Summary{
-		summary("minio", 4100, started.Add(2*time.Second), ""),
-		summary("gateway", 4100, started.Add(3*time.Second), ""),
-		summary("adopted", 4100, started.Add(-time.Hour), ""),
-		summary("theirs", 5100, started.Add(time.Second), ""),
-		summary("ledger", 4200, started.Add(time.Second), "inv-1"),
+		summary("minio", 999994100, started.Add(2*time.Second), ""),
+		summary("gateway", 999994100, started.Add(3*time.Second), ""),
+		summary("adopted", 999994100, started.Add(-time.Hour), ""),
+		summary("theirs", 999995100, started.Add(time.Second), ""),
+		summary("ledger", 999994200, started.Add(time.Second), "inv-1"),
 	}
-	flow, removed := failedRunFlow(t, started, listed, false, 4100, 4200)
+	flow, removed := failedRunFlow(t, started, listed, false, 999994100, 999994200)
 	got, err := flow.RemoveContainersCreatedByThisRun(context.Background(), started)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestAFailedRunRemovesOnlyTheContainersItCreated(t *testing.T) {
 // one created; nothing records that, so nothing is removed.
 func TestAFailedRunKeepsItsContainersWhileAnotherRunIsLive(t *testing.T) {
 	started := time.Unix(1_800_000_000, 0)
-	flow, removed := failedRunFlow(t, started, []container.Summary{summary("minio", 4100, started.Add(time.Second), "")}, true, 4100)
+	flow, removed := failedRunFlow(t, started, []container.Summary{summary("minio", 999994100, started.Add(time.Second), "")}, true, 999994100)
 	got, err := flow.RemoveContainersCreatedByThisRun(context.Background(), started)
 	if err != nil || len(*removed) != 0 || len(got.Containers) != 0 {
 		t.Fatalf("removed %v (reported %v, err %v), want nothing while another run is live", *removed, got, err)

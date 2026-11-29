@@ -34,15 +34,27 @@ func TestProtoSourcesFromListingNamesByImportPath(t *testing.T) {
 // A listed path that leaves the copied tree, or a listing with nothing to
 // compile, is refused rather than read.
 func TestProtoSourcesFromListingRefusesWhatItCannotRead(t *testing.T) {
-	root := t.TempDir()
-	if _, err := protoSourcesFromListing(root, []byte(`{"path":"../escape.proto","import_path":"escape.proto"}`)); err == nil {
-		t.Fatal("a path outside the tree was read")
-	}
-	if _, err := protoSourcesFromListing(root, nil); err == nil {
-		t.Fatal("an empty listing was accepted")
-	}
-	if _, err := os.Stat(filepath.Join(root, "escape.proto")); !os.IsNotExist(err) {
+	root := filepath.Join(t.TempDir(), "tree")
+	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
+	}
+	// The file outside the tree exists and is readable: with nothing there,
+	// "no such file" refused the listing whether or not the path was checked.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(root), "escape.proto"), []byte("syntax = \"proto3\";\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, listing := range map[string]string{
+		"a parent directory": `{"path":"../escape.proto","import_path":"escape.proto"}`,
+		"an absolute path":   `{"path":"` + filepath.ToSlash(filepath.Join(filepath.Dir(root), "escape.proto")) + `","import_path":"escape.proto"}`,
+		"no import path":     `{"path":"a.proto","import_path":""}`,
+	} {
+		sources, err := protoSourcesFromListing(root, []byte(listing))
+		if err == nil || !strings.Contains(err.Error(), "listed an unusable file") {
+			t.Fatalf("%s: protoSourcesFromListing = %v, %v; want the listing refused as unusable", name, sources, err)
+		}
+	}
+	if _, err := protoSourcesFromListing(root, nil); err == nil || !strings.Contains(err.Error(), "no .proto files") {
+		t.Fatalf("an empty listing = %v, want it refused as holding nothing to compile", err)
 	}
 }
 

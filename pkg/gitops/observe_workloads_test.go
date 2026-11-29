@@ -3,6 +3,7 @@ package gitops
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -91,6 +92,23 @@ func TestObserveTimeoutNamesTheWorkloadsItWaitedOnAndTheirRefusals(t *testing.T)
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error %q lacks %q", err, want)
 		}
+	}
+
+	// The same wait ended by its caller is not a timeout: the budget had not
+	// run out, and a caller testing for the cancellation has to find it. It
+	// still says what it was waiting on.
+	request.Timeout = time.Minute
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(200*time.Millisecond, cancel)
+	_, err = Observe(ctx, &request)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled observation = %v, want the cancellation", err)
+	}
+	if strings.Contains(err.Error(), "timed out") || !strings.Contains(err.Error(), "interrupted before its 1m0s budget ran out") {
+		t.Fatalf("a cancelled observation is reported as %q, want an interruption and not a timeout", err)
+	}
+	if !strings.Contains(err.Error(), "still waiting on payments/Deployment/api health=Progressing") {
+		t.Fatalf("a cancelled observation no longer says what it waited on: %q", err)
 	}
 }
 

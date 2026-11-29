@@ -105,9 +105,21 @@ func TestDoctorWorkspaceVendoredPackageWithATagPin(t *testing.T) {
 }
 
 func TestRepositoryKeyJoinsAProvenanceURLAndAModuleSource(t *testing.T) {
-	for _, spelling := range []string{"https://github.com/Acme/module-assistant.git", "acme/module-assistant", "git@github.com:acme/module-assistant/"} {
-		if got := repositoryKey(strings.Replace(spelling, ":", "/", 1)); got != "acme/module-assistant" {
-			t.Fatalf("repositoryKey(%q) = %q", spelling, got)
+	// Each spelling as it is written, the scp form included: the colon used to
+	// be rewritten to a slash here before the call, so the one spelling the
+	// function mishandled was never given to it.
+	for _, spelling := range []string{
+		"https://github.com/Acme/module-assistant.git",
+		"https://github.com/acme/module-assistant/",
+		"acme/module-assistant",
+		"git@github.com:acme/module-assistant/",
+		"git@github.com:Acme/module-assistant.git",
+		"ssh://git@github.com/acme/module-assistant.git",
+		"ssh://git@github.com:22/acme/module-assistant.git",
+		"github.com:acme/module-assistant",
+	} {
+		if got := repositoryKey(spelling); got != "acme/module-assistant" {
+			t.Errorf("repositoryKey(%q) = %q", spelling, got)
 		}
 	}
 }

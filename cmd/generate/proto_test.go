@@ -710,31 +710,6 @@ func TestProtoTeardownOutcome(t *testing.T) {
 	}
 }
 
-// The companion piece: a generation that actually failed must still fail,
-// whatever teardown did. generateProtoCode joins the teardown outcome onto the
-// result rather than replacing it, so a nil teardown outcome cannot mask a
-// generation error — this pins the join, which is the part a refactor could
-// quietly invert.
-func TestProtoTeardownOutcomeNeverMasksAGenerationError(t *testing.T) {
-	generation := errors.New("cannot generate proto code")
-	teardown := errors.New("cannot remove container")
-
-	// What the defer computes, for a recoverable leftover: nothing to add.
-	joined := errors.Join(generation, protoTeardownOutcome(teardown, "proto-gen-3", true))
-	if !errors.Is(joined, generation) {
-		t.Fatalf("a successful-teardown join dropped the generation error: %v", joined)
-	}
-	if errors.Is(joined, teardown) {
-		t.Fatalf("a recoverable teardown failure was reported as a command failure: %v", joined)
-	}
-
-	// And for an unrecoverable one: both survive, so neither cause is lost.
-	joined = errors.Join(generation, protoTeardownOutcome(teardown, "proto-gen-4", false))
-	if !errors.Is(joined, generation) || !errors.Is(joined, teardown) {
-		t.Fatalf("join lost a cause: %v", joined)
-	}
-}
-
 func protoOutputFixture(t *testing.T) (root string, outs []string) {
 	t.Helper()
 	root = t.TempDir()

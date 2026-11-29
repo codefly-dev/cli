@@ -2,7 +2,6 @@ package gitops
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -147,54 +146,6 @@ func Rollback(ctx context.Context, workspace *resources.Workspace, mutation *Rol
 	return commitAndPublish(ctx, workspace, prepared, &request)
 }
 
-// promotionBranchOf is the branch a publication is pushed to: the one the
-// request names, or the module and environment's own.
-func promotionBranchOf(request *PublishRequest) string {
-	if request.PromotionBranch != "" {
-		return request.PromotionBranch
-	}
-	prefix := "codefly/promote-"
-	if request.RefreshTelemetry {
-		prefix = "codefly/refresh-telemetry-"
-	}
-	return prefix + sanitizeRef(request.Module) + "-" + sanitizeRef(request.Environment)
-}
-
-// telemetryRestoreRevision is the revision a publication restores. A telemetry
-// refresh restores the base revision, holds its promotion branch to it and is
-// combined with no other publication operation; any other publication keeps
-// restoreRevision.
-func telemetryRestoreRevision(request *PublishRequest, promotionBranch, restoreRevision, baseRevision, branchRevision, replacesRevision string) (string, error) {
-	if !request.RefreshTelemetry {
-		return restoreRevision, nil
-	}
-	if err := holdTelemetryPromotionBranch(baseRevision, branchRevision, replacesRevision); err != nil {
-		return "", fmt.Errorf("promotion branch %s: %w", promotionBranch, err)
-	}
-	if restoreRevision != "" || len(request.AllowCellRemovals) != 0 || len(request.Advance) != 0 || request.Resign {
-		return "", errors.New("telemetry refresh cannot be combined with another publication operation")
-	}
-	return baseRevision, nil
-}
-
-// refuseTelemetryWithdrawal refuses a telemetry refresh that would remove or
-// withdraw another delivery.
-func refuseTelemetryWithdrawal(request *PublishRequest, removed, withdrawn int) error {
-	if request.RefreshTelemetry && (removed > 0 || withdrawn > 0) {
-		return errors.New("telemetry refresh would withdraw another delivery")
-	}
-	return nil
-}
-
-// verifyBoundRepository holds a bound local repository to the delivery
-// repository; a publication with none bound has nothing to hold.
-func verifyBoundRepository(ctx context.Context, bound *LocalRepositoryIdentity, repositoryURL string) error {
-	if bound == nil {
-		return nil
-	}
-	return bound.verify(ctx, repositoryURL)
-}
-
 func preparePublish(
 	ctx context.Context,
 	workspace *resources.Workspace,
@@ -244,7 +195,7 @@ func preparePublish(
 		}
 	}
 
-	promotionBranch := promotionBranchOf(request)
+	promotionBranch := promotionBranchFor(request)
 	selfPromotes := publication.selfPromotes(env)
 	source, bound, err := publication.bindRepository(ctx, config.RepoURL, selfPromotes, expected)
 	if err != nil {
@@ -263,8 +214,11 @@ func preparePublish(
 	if err != nil {
 		return fail(err)
 	}
-	if restoreRevision, err = telemetryRestoreRevision(request, promotionBranch, restoreRevision, baseRevision, branchRevision, replacesRevision); err != nil {
-		return fail(err)
+	if request.RefreshTelemetry {
+		if err = admitTelemetryRefresh(request, restoreRevision, promotionBranch, baseRevision, branchRevision, replacesRevision); err != nil {
+			return fail(err)
+		}
+		restoreRevision = baseRevision
 	}
 	cell, owned, publishedPaths, carriedCell, err := publicationCellPaths(workspace, env, pathRoot, targetPath, restoreRevision)
 	if err != nil {
@@ -278,25 +232,19 @@ func preparePublish(
 	if err != nil {
 		return fail(err)
 	}
-	if err = refuseTelemetryWithdrawal(request, len(removals.removed), len(removals.withdraw)); err != nil {
-		return fail(err)
+	if request.RefreshTelemetry && removals.any() {
+		return fail(errors.New("telemetry refresh would withdraw another delivery"))
 	}
 	publishedPaths = append(publishedPaths, removals.removed...)
 	publication.options.Withdraw = removals.withdraw
 	if err = refuseUnrelatedPromotionChanges(ctx, repo, baseRevision, promotionBranch, owned, claim.owns(pathRoot), branchRevision, replacesRevision); err != nil {
 		return fail(err)
 	}
-	startRevision := cmp.Or(branchRevision, baseRevision)
 	clone := &publicationClone{
 		repo: repo, target: target, targetPath: targetPath, config: config,
 		publishSnapshot: publishSnapshot, localFetchHost: localFetchHost, publication: publication,
 	}
-	var snapshotRevision string
-	if restoreRevision == "" {
-		snapshotRevision, inventory, err = stageRenderedPublication(ctx, workspace, request, clone, rendered, &inventory)
-	} else {
-		snapshotRevision, inventory, err = stageRollbackPublication(ctx, workspace, request, env, clone, restoreRevision)
-	}
+	snapshotRevision, inventory, err := stagePublicationTree(ctx, workspace, request, env, clone, rendered, &inventory, restoreRevision)
 	if err != nil {
 		return fail(err)
 	}
@@ -318,12 +266,10 @@ func preparePublish(
 	// The cell file is carried only once it has been held to the base branch's,
 	// so a file whose removals nobody named is never staged, and only then is
 	// everything this publication writes staged together.
-	if carriedCell != "" {
-		if err = cell.carryInto(repo); err != nil {
-			return fail(err)
-		}
+	if err = carryCell(cell, carriedCell, repo); err != nil {
+		return fail(err)
 	}
-	changed, diff, err := stagePublication(ctx, repo, startRevision, branchRevision, publishedPaths)
+	changed, diff, err := stagePublication(ctx, repo, firstNonEmpty(branchRevision, baseRevision), branchRevision, publishedPaths)
 	if err != nil {
 		return fail(err)
 	}
@@ -710,6 +656,76 @@ type publicationClone struct {
 // stageRenderedPublication publishes the tree the render left in the
 // workspace: snapshotted, settled and signed, with its cell contribution
 // staged beside it.
+// promotionBranchFor is the branch a publication is proposed on: the one the
+// request names, or the module's own for this environment and operation.
+func promotionBranchFor(request *PublishRequest) string {
+	if request.PromotionBranch != "" {
+		return request.PromotionBranch
+	}
+	prefix := "codefly/promote-"
+	if request.RefreshTelemetry {
+		prefix = "codefly/refresh-telemetry-"
+	}
+	return prefix + sanitizeRef(request.Module) + "-" + sanitizeRef(request.Environment)
+}
+
+// admitTelemetryRefresh holds a telemetry refresh to its own branch and to
+// being the only operation of its publication.
+func admitTelemetryRefresh(request *PublishRequest, restoreRevision, promotionBranch, baseRevision, branchRevision, replacesRevision string) error {
+	if err := holdTelemetryPromotionBranch(baseRevision, branchRevision, replacesRevision); err != nil {
+		return fmt.Errorf("promotion branch %s: %w", promotionBranch, err)
+	}
+	if restoreRevision != "" || len(request.AllowCellRemovals) != 0 || len(request.Advance) != 0 || request.Resign {
+		return errors.New("telemetry refresh cannot be combined with another publication operation")
+	}
+	return nil
+}
+
+// stagePublicationTree stages the module's tree in the clone: the render of
+// this checkout, or the tree of the revision a rollback restores.
+func stagePublicationTree(
+	ctx context.Context,
+	workspace *resources.Workspace,
+	request *PublishRequest,
+	env *environments.Environment,
+	clone *publicationClone,
+	rendered string,
+	inventory *Inventory,
+	restoreRevision string,
+) (string, Inventory, error) {
+	if restoreRevision == "" {
+		return stageRenderedPublication(ctx, workspace, request, clone, rendered, inventory)
+	}
+	return stageRollbackPublication(ctx, workspace, request, env, clone, restoreRevision)
+}
+
+// carryCell stages the cell file with the publication when it carries one.
+func carryCell(cell *publicationCell, carriedCell, repo string) error {
+	if carriedCell == "" {
+		return nil
+	}
+	return cell.carryInto(repo)
+}
+
+// verifyBoundRepository holds a local publication to the repository it was
+// bound to; a publication bound to none has nothing to verify.
+func verifyBoundRepository(ctx context.Context, bound *LocalRepositoryIdentity, declared string) error {
+	if bound == nil {
+		return nil
+	}
+	return bound.verify(ctx, declared)
+}
+
+// firstNonEmpty is the first of its values that is set.
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 func stageRenderedPublication(
 	ctx context.Context,
 	workspace *resources.Workspace,

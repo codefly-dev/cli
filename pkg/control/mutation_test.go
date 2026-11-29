@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/codefly-dev/cli/pkg/gitops"
@@ -119,15 +120,31 @@ func TestExecuteDeployMutationReturnsDeploymentEvidence(t *testing.T) {
 }
 
 func TestDeployRefusedUnderPreparedAuthority(t *testing.T) {
+	// An empty directory: were the refusal ever lost, the Deploy below finds no
+	// workspace to deploy instead of whatever surrounds the test.
+	t.Chdir(t.TempDir())
 	ctx := context.Background()
 	p := New()
+	t.Cleanup(func() { _ = p.Close() })
 	if err := p.ConfigureMutationAuthority(ctx, AuthorityConfig{Mode: AuthorityPrepared}); err != nil {
 		t.Fatal(err)
 	}
-	// A direct Deploy must be refused before any flow work under prepared
-	// authority — this resolves before loading a workspace, so it's hermetic.
-	if _, err := p.Deploy(ctx, &DeployRequest{Service: "backend/api"}); err == nil {
-		t.Error("direct Deploy should be refused under prepared authority")
+	// A direct Deploy is refused before any flow work under prepared
+	// authority, and for that reason: an unloadable workspace fails too, and
+	// would pass for the refusal.
+	_, err := p.Deploy(ctx, &DeployRequest{Service: "backend/api"})
+	if err == nil || !strings.Contains(err.Error(), "deploy requires preparation under prepared authority") {
+		t.Fatalf("direct Deploy under prepared authority = %v, want the preparation refusal", err)
+	}
+
+	// The same call under open authority gets past the gate and fails on the
+	// missing workspace, so the refusal above is the gate's and not this
+	// directory's.
+	open := New()
+	t.Cleanup(func() { _ = open.Close() })
+	_, err = open.Deploy(ctx, &DeployRequest{Service: "backend/api", DryRun: true})
+	if err == nil || strings.Contains(err.Error(), "requires preparation") {
+		t.Fatalf("direct dry-run Deploy under open authority = %v, want it past the gate and failing on the empty directory", err)
 	}
 }
 

@@ -110,9 +110,14 @@ func TestContractSurfacesRequireCompleteUnambiguousInventory(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
+	// The inventory beside the service exists and is well formed: with nothing
+	// there, "no such file" refused the path whether or not the read was
+	// confined to the service.
+	writeFixtureFile(t, filepath.Join(filepath.Dir(service.Dir()), "surfaces.json"),
+		[]byte(`{"grpc":[{"name":"Svc","fullName":"test.Svc","procedures":["/test.Svc/Get"]}],"connect":[{"name":"Svc","fullName":"test.Svc","procedures":["/test.Svc/Get"]}]}`))
 	surfacePath = "../surfaces.json"
 	_, err = loadContractSurfaces(service, endpoints, surfacePath)
-	require.Error(t, err, "inventory must stay within its owner service")
+	require.ErrorContains(t, err, "path escapes", "inventory must stay within its owner service")
 }
 
 func fixtureSurfacePath(t *testing.T, moduleDir, service, path string) string {

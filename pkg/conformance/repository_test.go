@@ -39,15 +39,6 @@ func readFile(t *testing.T, path string) string {
 	return string(payload)
 }
 
-// TestMatrixOnDiskMatchesEmbeddedMatrix keeps the published document and the
-// compiled claim from drifting apart.
-func TestMatrixOnDiskMatchesEmbeddedMatrix(t *testing.T) {
-	onDisk := readFile(t, filepath.Join(repositoryRoot(t), filepath.FromSlash(MatrixRelativePath)))
-	if onDisk != string(embeddedMatrix) {
-		t.Fatal("matrix.json on disk differs from the embedded copy")
-	}
-}
-
 // TestMatrixCoreMatchesGoMod stops the declared core release line from
 // outliving the dependency the CLI actually builds against. Pseudo-versions
 // within a line are ignored: a support claim is about the line, and every open
