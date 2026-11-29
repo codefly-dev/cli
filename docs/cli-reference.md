@@ -2337,6 +2337,7 @@ Flags:
       --env string                                Environment to promote (default "local")
       --local[=true|false]                        Use a disposable local file Git remote, for a local k3d cluster (codefly run cluster)
       --promotion-branch string                   Promotion branch (deterministic default when empty)
+      --refresh-telemetry[=true|false]            Reproject existing exporter settings on the delivered module revision and sign the resulting snapshot
       --resign[=true|false]                       Sign again a delivered document whose carrier the release policy no longer admits (a rotated signing identity); deliberate, never implied
       --skip-workspace-readiness[=true|false]     Proceed even when codefly doctor workspace --env <env> --module <module> says the workspace is not ready (for an operator mid-repair; the skip is announced in the output)
 ```
@@ -2362,6 +2363,7 @@ Flags:
       --merge-timeout duration                    With --all, how long to wait for one promotion's required checks (or merge queue) before stopping (default 30m0s)
       --message string                            Signed commit message
       --promotion-branch string                   Promotion branch (deterministic default when empty)
+      --refresh-telemetry[=true|false]            Reproject existing exporter settings on the delivered module revision and sign the resulting snapshot
       --resign[=true|false]                       Sign again a delivered document whose carrier the release policy no longer admits (a rotated signing identity); deliberate, never implied
       --skip-workspace-readiness[=true|false]     Proceed even when codefly doctor workspace --env <env> --module <module> says the workspace is not ready (for an operator mid-repair; the skip is announced in the output)
       --title string                              Promotion pull request title
@@ -3782,7 +3784,7 @@ codefly lint usage [module/]service
 Flags:
 
 ```
-      --json   Emit the report as JSON
+      --json[=true|false]   Emit the report as JSON
 ```
 
 ## `codefly list`
@@ -5685,8 +5687,8 @@ codefly sync usage [module/]service
 Flags:
 
 ```
-      --check   Write nothing and fail when the file is not current
-      --json    Emit the result as JSON
+      --check[=true|false]   Write nothing and fail when the file is not current
+      --json[=true|false]    Emit the result as JSON
 ```
 
 ## `codefly terminal`

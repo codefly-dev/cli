@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -146,6 +147,54 @@ func Rollback(ctx context.Context, workspace *resources.Workspace, mutation *Rol
 	return commitAndPublish(ctx, workspace, prepared, &request)
 }
 
+// promotionBranchOf is the branch a publication is pushed to: the one the
+// request names, or the module and environment's own.
+func promotionBranchOf(request *PublishRequest) string {
+	if request.PromotionBranch != "" {
+		return request.PromotionBranch
+	}
+	prefix := "codefly/promote-"
+	if request.RefreshTelemetry {
+		prefix = "codefly/refresh-telemetry-"
+	}
+	return prefix + sanitizeRef(request.Module) + "-" + sanitizeRef(request.Environment)
+}
+
+// telemetryRestoreRevision is the revision a publication restores. A telemetry
+// refresh restores the base revision, holds its promotion branch to it and is
+// combined with no other publication operation; any other publication keeps
+// restoreRevision.
+func telemetryRestoreRevision(request *PublishRequest, promotionBranch, restoreRevision, baseRevision, branchRevision, replacesRevision string) (string, error) {
+	if !request.RefreshTelemetry {
+		return restoreRevision, nil
+	}
+	if err := holdTelemetryPromotionBranch(baseRevision, branchRevision, replacesRevision); err != nil {
+		return "", fmt.Errorf("promotion branch %s: %w", promotionBranch, err)
+	}
+	if restoreRevision != "" || len(request.AllowCellRemovals) != 0 || len(request.Advance) != 0 || request.Resign {
+		return "", errors.New("telemetry refresh cannot be combined with another publication operation")
+	}
+	return baseRevision, nil
+}
+
+// refuseTelemetryWithdrawal refuses a telemetry refresh that would remove or
+// withdraw another delivery.
+func refuseTelemetryWithdrawal(request *PublishRequest, removed, withdrawn int) error {
+	if request.RefreshTelemetry && (removed > 0 || withdrawn > 0) {
+		return errors.New("telemetry refresh would withdraw another delivery")
+	}
+	return nil
+}
+
+// verifyBoundRepository holds a bound local repository to the delivery
+// repository; a publication with none bound has nothing to hold.
+func verifyBoundRepository(ctx context.Context, bound *LocalRepositoryIdentity, repositoryURL string) error {
+	if bound == nil {
+		return nil
+	}
+	return bound.verify(ctx, repositoryURL)
+}
+
 func preparePublish(
 	ctx context.Context,
 	workspace *resources.Workspace,
@@ -195,14 +244,7 @@ func preparePublish(
 		}
 	}
 
-	promotionBranch := request.PromotionBranch
-	if promotionBranch == "" {
-		prefix := "codefly/promote-"
-		if request.RefreshTelemetry {
-			prefix = "codefly/refresh-telemetry-"
-		}
-		promotionBranch = prefix + sanitizeRef(request.Module) + "-" + sanitizeRef(request.Environment)
-	}
+	promotionBranch := promotionBranchOf(request)
 	selfPromotes := publication.selfPromotes(env)
 	source, bound, err := publication.bindRepository(ctx, config.RepoURL, selfPromotes, expected)
 	if err != nil {
@@ -221,14 +263,8 @@ func preparePublish(
 	if err != nil {
 		return fail(err)
 	}
-	if request.RefreshTelemetry {
-		if err = holdTelemetryPromotionBranch(baseRevision, branchRevision, replacesRevision); err != nil {
-			return fail(fmt.Errorf("promotion branch %s: %w", promotionBranch, err))
-		}
-		if restoreRevision != "" || len(request.AllowCellRemovals) != 0 || len(request.Advance) != 0 || request.Resign {
-			return fail(errors.New("telemetry refresh cannot be combined with another publication operation"))
-		}
-		restoreRevision = baseRevision
+	if restoreRevision, err = telemetryRestoreRevision(request, promotionBranch, restoreRevision, baseRevision, branchRevision, replacesRevision); err != nil {
+		return fail(err)
 	}
 	cell, owned, publishedPaths, carriedCell, err := publicationCellPaths(workspace, env, pathRoot, targetPath, restoreRevision)
 	if err != nil {
@@ -242,18 +278,15 @@ func preparePublish(
 	if err != nil {
 		return fail(err)
 	}
-	if request.RefreshTelemetry && (len(removals.removed) > 0 || len(removals.withdraw) > 0) {
-		return fail(errors.New("telemetry refresh would withdraw another delivery"))
+	if err = refuseTelemetryWithdrawal(request, len(removals.removed), len(removals.withdraw)); err != nil {
+		return fail(err)
 	}
 	publishedPaths = append(publishedPaths, removals.removed...)
 	publication.options.Withdraw = removals.withdraw
 	if err = refuseUnrelatedPromotionChanges(ctx, repo, baseRevision, promotionBranch, owned, claim.owns(pathRoot), branchRevision, replacesRevision); err != nil {
 		return fail(err)
 	}
-	startRevision := baseRevision
-	if branchRevision != "" {
-		startRevision = branchRevision
-	}
+	startRevision := cmp.Or(branchRevision, baseRevision)
 	clone := &publicationClone{
 		repo: repo, target: target, targetPath: targetPath, config: config,
 		publishSnapshot: publishSnapshot, localFetchHost: localFetchHost, publication: publication,
@@ -314,10 +347,8 @@ func preparePublish(
 		SelfPromotes:           selfPromotes,
 		LocalRepository:        bound,
 	}
-	if bound != nil {
-		if err = bound.verify(ctx, config.RepoURL); err != nil {
-			return fail(err)
-		}
+	if err = verifyBoundRepository(ctx, bound, config.RepoURL); err != nil {
+		return fail(err)
 	}
 	plan.ID, err = publishPlanID(&plan, restoreRevision)
 	if err != nil {
