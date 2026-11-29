@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/codefly-dev/core/runners/base"
@@ -208,13 +209,22 @@ func TestProcessExitCancellationAndPollingBudget(t *testing.T) {
 	})
 	require.ErrorIs(t, err, context.Canceled)
 	require.False(t, result.SignalAttempted)
-	reads := 0
-	result, err = forceProcessExit(t.Context(), expected, func(int) (base.ProcessIdentity, error) { reads++; return expected, nil }, func(context.Context, base.ProcessIdentity, syscall.Signal) error { return nil })
-	require.ErrorContains(t, err, "polling budget")
-	require.Greater(t, reads, 1)
-	require.Equal(t, "same_birth", result.Observation)
-	require.False(t, result.ExpectedBirthGone)
-	require.True(t, result.SignalAccepted)
+	// The budget is five seconds of polling a process that never goes. On a
+	// fake clock those seconds pass at once, and the count of observations is
+	// exact instead of "more than one": the first look, the look after the
+	// signal, and one per 100ms tick until the budget ends the wait.
+	synctest.Test(t, func(t *testing.T) {
+		reads := 0
+		started := time.Now()
+		result, err := forceProcessExit(t.Context(), expected, func(int) (base.ProcessIdentity, error) { reads++; return expected, nil }, func(context.Context, base.ProcessIdentity, syscall.Signal) error { return nil })
+		require.ErrorContains(t, err, "polling budget")
+		require.Equal(t, 5*time.Second, time.Since(started), "the wait ends at the budget, not before or after")
+		require.GreaterOrEqual(t, reads, 2+49, "one observation per tick for the whole budget")
+		require.LessOrEqual(t, reads, 2+50)
+		require.Equal(t, "same_birth", result.Observation)
+		require.False(t, result.ExpectedBirthGone)
+		require.True(t, result.SignalAccepted)
+	})
 }
 
 type processExitFailWriter struct{ err error }
