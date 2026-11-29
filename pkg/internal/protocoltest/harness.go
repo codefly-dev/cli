@@ -19,6 +19,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+
+	// The peer is race-built whenever the test binary is, and every test waits
+	// for one to exit.
+	_ "github.com/codefly-dev/cli/internal/testrace"
 )
 
 type Call struct {

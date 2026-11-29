@@ -39,18 +39,30 @@ func stoppingCommand(t *testing.T, stopsIn time.Duration) (*exec.Cmd, func() str
 	t.Helper()
 	command := exec.Command(os.Args[0], "-test.run=^TestStoppingCommandHelper$")
 	command.Env = append(os.Environ(), stoppingCommandEnv+"="+stopsIn.String())
-	stdout, err := command.StdoutPipe()
+	// A pipe of the test's own, not StdoutPipe: Wait closes that one as soon
+	// as it has seen the command exit, and the callers wait before they read.
+	// The command's last line ("stopped in order") is written just before it
+	// exits, so a reader that had not got to it yet lost it. This end stays
+	// open until the reader has seen the end of what the command wrote.
+	stdout, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	command.Stdout = writer
 	if err := command.Start(); err != nil {
+		_ = writer.Close()
+		_ = stdout.Close()
 		t.Fatal(err)
 	}
+	// The command holds its own copy; with this one closed, its exit is the
+	// end of the stream.
+	_ = writer.Close()
 	output := &strings.Builder{}
 	ready := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		defer stdout.Close()
 		buffer := make([]byte, 256)
 		announced := false
 		for {
