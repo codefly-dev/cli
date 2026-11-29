@@ -21,11 +21,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The agent pids below are not pids: they are above every system's pid limit
+// (4194304 on Linux, 99999 on macOS), so no process can hold one. A forced quit
+// signals the agents a run recorded, and the only thing between a recorded pid
+// and a real SIGTERM is the own-child guard some of these tests are about; a
+// plausible pid here would make a regression of that guard stop a stranger's
+// process on the machine running the tests.
+//
 // exitedRun is a run as it stands once its agents have exited: three started
-// agents in the hub, two of them (4100, 4200) spawned by this run; Core's
-// registry holding the orphaned server group 700 of agent 4100, an orphan of
+// agents in the hub, two of them (999994100, 999994200) spawned by this run; Core's
+// registry holding the orphaned server group 700 of agent 999994100, an orphan of
 // another run (800) and a group whose owner is live (900); and the engine
-// holding the MinIO and gateway agent 4100 created, on a network of their own.
+// holding the MinIO and gateway agent 999994100 created, on a network of their own.
 type exitedRun struct {
 	flow      *Flow
 	managers  []*recordingManager
@@ -59,8 +66,8 @@ func newExitedRun(t *testing.T, started time.Time) *exitedRun {
 		managers = append(managers, manager)
 	}
 	world := &World{Workspace: &resources.Workspace{}}
-	world.agents.add(4100)
-	world.agents.add(4200)
+	world.agents.add(999994100)
+	world.agents.add(999994200)
 	run.flow = &Flow{world: world, hub: &Hub{managers: managers}, containerRecoveryIdentity: "scope-1:namespace-1"}
 
 	previousList, previousPreview, previousRecover := listRegisteredProcessGroups, previewProcessGroupRecovery, recoverProcessGroup
@@ -90,7 +97,7 @@ func newExitedRun(t *testing.T, started time.Time) *exitedRun {
 		return removal, nil
 	}
 	listRegisteredProcessGroups = func(context.Context) ([]int, error) { return []int{700, 800, 900}, nil }
-	owners := map[int]int{700: 4100, 800: 5100}
+	owners := map[int]int{700: 999994100, 800: 999995100}
 	previewProcessGroupRecovery = func(_ context.Context, pgid int) (*runners.ProcessGroupRecoveryExpectation, error) {
 		owner, orphaned := owners[pgid]
 		if !orphaned {
@@ -110,8 +117,8 @@ func newExitedRun(t *testing.T, started time.Time) *exitedRun {
 		return c
 	}
 	run.present = map[string]container.Summary{
-		"minio":   onNetwork(summary("minio", 4100, started.Add(time.Second), "")),
-		"gateway": onNetwork(summary("gateway", 4100, started.Add(2*time.Second), "")),
+		"minio":   onNetwork(summary("minio", 999994100, started.Add(time.Second), "")),
+		"gateway": onNetwork(summary("gateway", 999994100, started.Add(2*time.Second), "")),
 	}
 	listOwnedContainers = func(context.Context, string) ([]container.Summary, error) {
 		var listed []container.Summary
@@ -294,7 +301,7 @@ func TestAnUnrecoveredGroupOfThisRunNamesItsRecovery(t *testing.T) {
 	}
 	recovered, err := run.flow.RecoverProcessGroupsOfThisRun(context.Background())
 	require.Empty(t, recovered)
-	require.ErrorContains(t, err, "process group 700, which agent 4100 of this run left running")
+	require.ErrorContains(t, err, "process group 700, which agent 999994100 of this run left running")
 	require.ErrorContains(t, err, "`codefly recover process-group 700 --preview`")
 }
 
@@ -334,14 +341,14 @@ func TestARunOwnsTheProcessGroupsItsAgentsStarted(t *testing.T) {
 	previousParent := parentOfProcess
 	t.Cleanup(func() { parentOfProcess = previousParent })
 	// 900 is a live group no recovery previews: its parent decides.
-	parents := map[int]int{900: 4200, 950: 5100}
+	parents := map[int]int{900: 999994200, 950: 999995100}
 	parentOfProcess = func(_ context.Context, pid int) (int, bool) {
 		parent, ok := parents[pid]
 		return parent, ok
 	}
 	ctx := context.Background()
-	require.True(t, run.flow.OwnsProcessGroup(ctx, 700), "the orphan agent 4100 of this run left")
-	require.True(t, run.flow.OwnsProcessGroup(ctx, 900), "the group live agent 4200 of this run started")
+	require.True(t, run.flow.OwnsProcessGroup(ctx, 700), "the orphan agent 999994100 of this run left")
+	require.True(t, run.flow.OwnsProcessGroup(ctx, 900), "the group live agent 999994200 of this run started")
 	require.False(t, run.flow.OwnsProcessGroup(ctx, 800), "another run's orphan")
 	require.False(t, run.flow.OwnsProcessGroup(ctx, 950), "a group another run's live agent started")
 	require.False(t, run.flow.OwnsProcessGroup(ctx, 960), "a group nothing attributes")
