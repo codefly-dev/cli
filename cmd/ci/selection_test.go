@@ -112,6 +112,11 @@ func TestBuildPlanGlobalSelectionSupersedesDirectPathDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Counted first: every check below is inside the loop, and an empty plan
+	// would pass them all.
+	if len(plan.Services) != 4 {
+		t.Fatalf("global selection chose %d services, want 4: %v", len(plan.Services), servicePlanSummary(plan))
+	}
 	for _, service := range plan.Services {
 		if service.Classification != "global" || len(service.Paths) != 0 {
 			t.Fatalf("service %s retained subordinate selection: %+v", service.Service, service)
@@ -152,8 +157,11 @@ func TestBuildPlanIgnoresDocumentationAndProviderMetadata(t *testing.T) {
 }
 
 func TestBuildPlanInCIWithoutBoundsFailsClosedToAll(t *testing.T) {
-	t.Setenv("CI", "true")
 	root, workspace := loadPlanFixture(t, "../../pkg/orchestration/testdata/module-layout")
+	// After the fixture, which clears CI for every other test. Set before it,
+	// the CI branch was never taken, and the plan still selected everything
+	// because change discovery fails in a directory with no repository.
+	t.Setenv("CI", "true")
 	plan, err := BuildPlan(context.Background(), workspace, &PlanOptions{RepoRoot: root})
 	if err != nil {
 		t.Fatal(err)
@@ -166,8 +174,8 @@ func TestBuildPlanInCIWithoutBoundsFailsClosedToAll(t *testing.T) {
 			t.Fatalf("fallback classification for %s = %s", service.Service, service.Classification)
 		}
 	}
-	if plan.SelectionReason == "" {
-		t.Fatal("fallback plan omitted its selection reason")
+	if !strings.Contains(plan.SelectionReason, "CI change bounds were not supplied") {
+		t.Fatalf("selection reason = %q, want the missing-bounds fallback", plan.SelectionReason)
 	}
 }
 

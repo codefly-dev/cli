@@ -261,8 +261,8 @@ func TestReplayBindsTasksAndDispatchesBuildPrerequisites(t *testing.T) {
 		{Phases: invocation.Phases, Suites: []string{"unit"}, RuntimeContext: "free"},
 		{Phases: invocation.Phases, Suites: invocation.Suites, RuntimeContext: "container"},
 	} {
-		if _, err := readReplayPlan(ctx, workspace, file, &options, changed); err == nil {
-			t.Fatalf("accepted changed invocation: %+v", changed)
+		if _, err := readReplayPlan(ctx, workspace, file, &options, changed); err == nil || !strings.Contains(err.Error(), "CI plan was altered") {
+			t.Fatalf("changed invocation %+v = %v, want it refused as altered", changed, err)
 		}
 	}
 	actual, err := readReplayPlan(ctx, workspace, file, &options, invocation)
@@ -295,8 +295,8 @@ func TestReplayBindsTasksAndDispatchesBuildPrerequisites(t *testing.T) {
 	if err := os.WriteFile(file, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readReplayPlan(ctx, workspace, file, &options, invocation); err == nil {
-		t.Fatal("accepted removed task prerequisites")
+	if _, err := readReplayPlan(ctx, workspace, file, &options, invocation); err == nil || !strings.Contains(err.Error(), "CI plan was altered") {
+		t.Fatalf("removed task prerequisites = %v, want them refused as altered", err)
 	}
 }
 

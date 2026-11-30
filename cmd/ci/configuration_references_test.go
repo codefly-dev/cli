@@ -49,7 +49,8 @@ func TestCIGateRefusesUnresolvedConfigurationReferencesBeforeAnyPhase(t *testing
 	// resolve the workspace configurations and are refused by the same error —
 	// a gate of either alone is checked.
 	for _, phases := range [][]string{{ciPhaseLint}, {ciPhaseCompile}, {ciPhaseLint, ciPhaseBuild}} {
-		require.Error(t, validateConfigurationReferences(ctx, workspace, plan, phases), "phases %v resolve configurations", phases)
+		var refused *configurations.UnresolvedReferencesError
+		require.ErrorAs(t, validateConfigurationReferences(ctx, workspace, plan, phases), &refused, "phases %v resolve configurations", phases)
 	}
 	// Nothing in this set resolves a configuration.
 	require.NoError(t, validateConfigurationReferences(ctx, workspace, plan,
