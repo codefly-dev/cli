@@ -163,13 +163,15 @@ func TestSnapshotBuildsRunAtTheSameTime(t *testing.T) {
 	// show more than one in flight.
 	hold := func(action orchestration.Action) time.Duration {
 		if action.Type == orchestration.BuilderBuild {
-			return 150 * time.Millisecond
+			return 300 * time.Millisecond
 		}
 		return 0
 	}
 	_, executor, err := runSnapshot(t, concurrentRoot, hold, nil)
 	require.NoError(t, err)
-	require.Greater(t, executor.peakInFlight(), 1, "the build phase did not run any two builds together")
+	// All four of the phase's builds, as the bound allows: "more than one"
+	// would also hold for a bound silently capped at two.
+	require.Equal(t, 4, executor.peakInFlight(), "the build phase did not run its four builds together")
 }
 
 func TestSnapshotBuildsHonourTheBound(t *testing.T) {
