@@ -1585,7 +1585,7 @@ func mergePromotionToMain(t *testing.T, remote, branch string) {
 	gitRun(t, work, "push", "origin", "main")
 }
 
-func createBareRepository(t *testing.T) string {
+func createBareRepository(t testing.TB) string {
 	t.Helper()
 	root := t.TempDir()
 	remote := filepath.Join(root, "manifests.git")
@@ -1646,12 +1646,12 @@ func removeGitopsPath(t *testing.T, remote, relative string) {
 	gitRun(t, work, "push", "origin", "main")
 }
 
-func loadGitopsWorkspace(t *testing.T, remote string) *resources.Workspace {
+func loadGitopsWorkspace(t testing.TB, remote string) *resources.Workspace {
 	t.Helper()
 	return loadGitopsWorkspaceWithServices(t, remote, []string{"api"})
 }
 
-func loadGitopsWorkspaceWithServices(t *testing.T, remote string, services []string) *resources.Workspace {
+func loadGitopsWorkspaceWithServices(t testing.TB, remote string, services []string) *resources.Workspace {
 	t.Helper()
 	root := t.TempDir()
 	var serviceReferences strings.Builder
@@ -1840,7 +1840,7 @@ func writePublishServiceFixture(stage, environment, name string) error {
 	)
 }
 
-func configureSSHSigning(t *testing.T) {
+func configureSSHSigning(t testing.TB) {
 	t.Helper()
 	key := filepath.Join(t.TempDir(), "signing-key")
 	command := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key)
@@ -1864,12 +1864,12 @@ func configureSSHSigning(t *testing.T) {
 	t.Setenv("GIT_CONFIG_VALUE_2", sshKeygen)
 }
 
-func gitRun(t *testing.T, dir string, args ...string) {
+func gitRun(t testing.TB, dir string, args ...string) {
 	t.Helper()
 	_ = gitOutput(t, dir, args...)
 }
 
-func gitOutput(t *testing.T, dir string, args ...string) string {
+func gitOutput(t testing.TB, dir string, args ...string) string {
 	t.Helper()
 	command := exec.Command("git", args...)
 	command.Dir = dir
