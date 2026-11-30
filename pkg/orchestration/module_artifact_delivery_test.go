@@ -214,7 +214,11 @@ func TestTheExcludedRootExportChecksItsOwnPayload(t *testing.T) {
 				"docs", &basev1.ConfigurationValue{Key: "README"}): "substituted",
 		},
 	})
-	require.Error(t, flow.exportExcludedOriginEnvironment(ctx))
+	// Load the configurations as a run does before exporting: without them the
+	// export stops on a missing configuration and never reaches the check.
+	require.NoError(t, flow.ConfigurationManager.Load(ctx, env.Runtime()))
+	require.ErrorContains(t, flow.exportExcludedOriginEnvironment(ctx),
+		"runtime override conflicts with module artifact destination")
 	_, statErr := os.Stat(output)
 	require.True(t, os.IsNotExist(statErr), "an absent output stays absent")
 }

@@ -59,8 +59,14 @@ func TestSelfPackagingRequiresAnExplicitDeclarationNotAnAgentIdentity(t *testing
 		t.Run(fmt.Sprintf("version-%q", version), func(t *testing.T) {
 			candidate := valid
 			candidate.Version = version
+			// A bootstrap that cannot run: the version names a path, so it is
+			// refused before anything executes. `true` writes no binary and
+			// fails later by itself, which would pass for the refusal.
+			source := *valid.Source
+			source.Bootstrap = []string{"must-not-execute"}
+			candidate.Source = &source
 			_, _, err := prepareAgentPackager(context.Background(), t.TempDir(), &candidate, t.TempDir())
-			require.Error(t, err)
+			require.ErrorContains(t, err, "must declare its canonical artifact version")
 		})
 	}
 }

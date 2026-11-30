@@ -75,10 +75,25 @@ func TestFreshnessPoliciesPreserveOrUpdateRealManifests(t *testing.T) {
 func TestFreshnessRejectsLocalFallbackAndFailedAdmission(t *testing.T) {
 	previous := resolveLatestAgent
 	t.Cleanup(func() { resolveLatestAgent = previous })
-	for _, source := range []string{"local", "github"} {
+	// Each case is refused for its own reason. In the local case admission
+	// would succeed, so only the fallback refusal can stop it, and no
+	// candidate is inspected on the way.
+	for _, tc := range []struct {
+		source      string
+		unpublished []string
+		want        string
+		inspected   bool
+	}{
+		{"local", nil, "release discovery fell back to local", false},
+		{"github", []string{"99.0.0"}, "release not found", true},
+	} {
+		source := tc.source
 		t.Run(source, func(t *testing.T) {
 			resolveLatestAgent = func(_ context.Context, a *resources.Agent) (string, error) { a.Version = "99.0.0"; return source, nil }
-			fakeInspection(t, "99.0.0")
+			seen := fakeInspection(t, tc.unpublished...)
+			t.Cleanup(func() {
+				require.Equal(t, tc.inspected, len(*seen) > 0, "candidates inspected: %v", *seen)
+			})
 			dir := writePinWorkspace(t, "")
 			workspace, err := resources.LoadWorkspaceFromDir(t.Context(), dir)
 			require.NoError(t, err)
@@ -86,7 +101,7 @@ func TestFreshnessRejectsLocalFallbackAndFailedAdmission(t *testing.T) {
 			before, err := os.ReadFile(file)
 			require.NoError(t, err)
 			err = Preflight(t.Context(), workspace, "auto", io.Discard)
-			require.Error(t, err)
+			require.ErrorContains(t, err, tc.want)
 			after, err := os.ReadFile(file)
 			require.NoError(t, err)
 			require.Equal(t, before, after)
