@@ -97,16 +97,27 @@ func TestResolveSecretStoreRequiresAClusterContext(t *testing.T) {
 // No value reaches the operator's terminal: the plan names keys and sources, and
 // the printer must not be the place that leaks one.
 func TestPrintSecretsPlanPrintsNoValue(t *testing.T) {
+	// The plan is built from a store that holds the value, as the command
+	// builds it: a hand-written plan has nowhere to carry a value, so
+	// searching its printout for one could never fail.
+	const sentinel = "s3cr3t-value-that-must-never-print"
+	store := &outputSafetyStore{document: map[string]string{"TOKEN": sentinel}}
+	rendered := gitops.RenderedEnvironment{Modules: []string{"quill"}, Secrets: []gitops.RenderedServiceSecret{{
+		RemoteKey: "quill-backend", Services: []string{"quill/backend"},
+		Properties: []gitops.RenderedSecretProperty{{Property: "TOKEN", Keys: []string{"API_TOKEN"}}},
+	}}}
+	plan, err := deploysecrets.Build(context.Background(), &deploysecrets.Inputs{Rendered: rendered, Store: store, ReadPayloads: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Secrets) != 1 || !plan.Secrets[0].Read {
+		t.Fatalf("the plan did not read the stored document, so it could not hold its value: %+v", plan.Secrets)
+	}
+
 	var out bytes.Buffer
-	printSecretsPlan(&out, "staging", gitops.RenderedEnvironment{Modules: []string{"quill"}}, &deploysecrets.Plan{
-		Store: "fake",
-		Secrets: []deploysecrets.SecretPlan{{
-			RemoteKey: "quill-backend", Services: []string{"quill/backend"}, Exists: true, HasVersion: true, Read: true,
-			Properties: []deploysecrets.PropertyPlan{{Property: "TOKEN", Action: deploysecrets.ActionKeep, Source: "stored"}},
-		}},
-	})
-	if strings.Contains(out.String(), "s3cr3t") {
-		t.Fatal("the printer rendered a value")
+	printSecretsPlan(&out, "staging", rendered, plan)
+	if strings.Contains(out.String(), sentinel) {
+		t.Fatalf("the printer rendered a stored value:\n%s", out.String())
 	}
 	if !strings.Contains(out.String(), "quill-backend") || !strings.Contains(out.String(), "TOKEN") {
 		t.Errorf("the plan does not name the key and property:\n%s", out.String())

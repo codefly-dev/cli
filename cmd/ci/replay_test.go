@@ -14,6 +14,22 @@ import (
 	"github.com/codefly-dev/core/resources"
 )
 
+// replayRefusals is the refusal each altered or incompatible plan earns.
+var replayRefusals = map[string]string{
+	"reasons":     "CI plan was altered",
+	"paths":       "CI plan was altered",
+	"tasks":       "CI plan was altered",
+	"topology":    "CI plan was altered",
+	"stage":       "CI plan was altered",
+	"fingerprint": "CI plan was altered",
+	"all":         "CI plan was altered",
+	"revision":    "stale CI plan: candidate revision changed",
+	"content":     "stale CI plan: local source contents changed",
+	"ignored":     "stale CI plan: local source contents changed",
+	"bounds":      "--plan requires independent",
+	"schema":      "incompatible CI replay plan",
+}
+
 func TestReplayPreservesSelectionAndRejectsAlterations(t *testing.T) {
 	for _, scenario := range []string{"roundtrip", "reasons", "paths", "tasks", "topology", "stage", "fingerprint", "revision", "content", "ignored", "all", "bounds", "schema"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -75,8 +91,10 @@ func TestReplayPreservesSelectionAndRejectsAlterations(t *testing.T) {
 				if !reflect.DeepEqual(actual, plan) {
 					t.Fatalf("selection changed: %#v", actual)
 				}
-			} else if err == nil {
-				t.Fatal("accepted altered or incompatible plan")
+			} else if want := replayRefusals[scenario]; err == nil || !strings.Contains(err.Error(), want) {
+				// The refusal each alteration earns, not any error: a fixture
+				// that failed for its own reasons would pass for a refusal.
+				t.Fatalf("readReplayPlan = %v, want it refused with %q", err, want)
 			}
 		})
 	}

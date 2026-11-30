@@ -141,38 +141,36 @@ func resolveTargetName(ctx context.Context, name string) (Target, string, error)
 	return resolveTarget(ctx, name, true)
 }
 
+// The decision under test is the command's: a key that already holds a value
+// is kept unless --force. Driving the store's Load, Set and Write from the
+// test would make that decision here and prove nothing about the command.
 func TestGenerateIsIdempotentAndForceRotates(t *testing.T) {
-	ctx, workspace, _ := workspaceFixture(t)
+	ctx, workspace, dir := workspaceFixture(t)
 	resetFlags(t)
+	previousForce := force
+	t.Cleanup(func() { force = previousForce })
+	t.Chdir(dir)
 
 	tgt, _, err := targetIn(ctx, workspace, "internal-auth", true)
 	require.NoError(t, err)
+	generate := func() string {
+		t.Helper()
+		require.NoError(t, generateCmd.RunE(generateCmd, []string{"internal-auth", "TOKEN"}))
+		stored, err := os.ReadFile(tgt.Path())
+		require.NoError(t, err)
+		require.Contains(t, string(stored), "TOKEN=")
+		return string(stored)
+	}
 
-	doc, err := Load(tgt)
-	require.NoError(t, err)
-	first, err := Generate(FormatHex, 32)
-	require.NoError(t, err)
-	doc.Set("TOKEN", first)
-	require.NoError(t, Write(tgt, doc))
-
+	force = false
+	first := generate()
 	// Re-running provisioning must keep the existing credential: another
 	// service may already hold it.
-	reloaded, err := Load(tgt)
-	require.NoError(t, err)
-	require.True(t, reloaded.Has("TOKEN"))
-	stored, err := os.ReadFile(tgt.Path())
-	require.NoError(t, err)
-	require.Contains(t, string(stored), first)
+	require.Equal(t, first, generate(), "a second generate without --force rotated the credential")
 
 	// --force is the explicit rotation path.
-	second, err := Generate(FormatHex, 32)
-	require.NoError(t, err)
-	reloaded.Set("TOKEN", second)
-	require.NoError(t, Write(tgt, reloaded))
-	rotated, err := os.ReadFile(tgt.Path())
-	require.NoError(t, err)
-	require.Contains(t, string(rotated), second)
-	require.NotContains(t, string(rotated), first)
+	force = true
+	require.NotEqual(t, first, generate(), "--force kept the credential it was asked to rotate")
 }
 
 func TestConfigurationNamesIgnoreSecretsWhenListingPlaintext(t *testing.T) {
