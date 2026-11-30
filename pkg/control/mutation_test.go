@@ -152,7 +152,7 @@ type mutationExecutorStub struct {
 	deployResult DeployResult
 }
 
-func (mutationExecutorStub) ApplyEdit(context.Context, Edit) error {
+func (mutationExecutorStub) runEdit(context.Context, Edit) error {
 	return nil
 }
 

@@ -113,7 +113,7 @@ func (p *planeImpl) ApplyPreparedMutation(ctx context.Context, token PreparedMut
 }
 
 type mutationExecutor interface {
-	ApplyEdit(context.Context, Edit) error
+	runEdit(context.Context, Edit) error
 	runDeploy(context.Context, *DeployRequest) (DeployResult, error)
 	publishGitOps(context.Context, *gitops.PublishMutation, mutationauthority.PreparedPermit) (gitops.PublishResult, error)
 	rollbackGitOps(context.Context, *gitops.RollbackMutation, mutationauthority.PreparedPermit) (gitops.PublishResult, error)
@@ -133,7 +133,7 @@ func executeMutation(ctx context.Context, executor mutationExecutor, m Mutation,
 		if !ok {
 			return MutationResult{}, fmt.Errorf("file mutation payload must be an Edit, got %T", m.Payload)
 		}
-		return MutationResult{}, executor.ApplyEdit(ctx, edit)
+		return MutationResult{}, executor.runEdit(ctx, edit)
 	case MutationDeploy:
 		req, ok := m.Payload.(DeployRequest)
 		if !ok {
