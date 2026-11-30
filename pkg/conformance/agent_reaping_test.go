@@ -86,7 +86,15 @@ func TestNoCommandFileOmitsAgentReaping(t *testing.T) {
 		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}
-		body := codeOf(t, path, readFile(t, path))
+		source := readFile(t, path)
+		// Stripping comments only removes text from gofmt-formatted source,
+		// so a file whose raw text names no command or no spawn cannot name
+		// one once stripped. Parsing every command file was most of this
+		// test's time.
+		if !strings.Contains(source, "RunE:") || !containsAny(source, spawns) {
+			return nil
+		}
+		body := codeOf(t, path, source)
 		if !strings.Contains(body, "RunE:") {
 			return nil
 		}
@@ -116,4 +124,13 @@ func TestNoCommandFileOmitsAgentReaping(t *testing.T) {
 	for _, offender := range offenders {
 		t.Errorf("%s declares a command that loads service agents but never reaps them: add `defer services.ClearAgents()` beside the command's other defers, or name the file here with the reason its agents outlive it", offender)
 	}
+}
+
+func containsAny(body string, needles []string) bool {
+	for _, needle := range needles {
+		if strings.Contains(body, needle) {
+			return true
+		}
+	}
+	return false
 }

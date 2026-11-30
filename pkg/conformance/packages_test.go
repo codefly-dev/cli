@@ -106,7 +106,12 @@ func TestGenerateQualificationScriptRunsTheMatrixRow(t *testing.T) {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(entry.Name(), ".go") || !tagged.MatchString(readFile(t, path)) {
+		if !strings.HasSuffix(entry.Name(), ".go") {
+			return nil
+		}
+		// The literal first: the multiline expression is slow over every Go
+		// file, and no file without a build constraint can match it.
+		if body := readFile(t, path); !strings.Contains(body, "//go:build ") || !tagged.MatchString(body) {
 			return nil
 		}
 		taggedFiles++

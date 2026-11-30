@@ -29,7 +29,13 @@ func TestTheCompositionDeliveryIsWiredToReadInstallationDeclarations(t *testing.
 		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}
-		body := codeOf(t, path, readFile(t, path))
+		source := readFile(t, path)
+		// Stripping comments only removes text, so skip the parse of a file
+		// that never names the constructor.
+		if !strings.Contains(source, "NewCompositionDelivery(") {
+			return nil
+		}
+		body := codeOf(t, path, source)
 		if !strings.Contains(body, "NewCompositionDelivery(") {
 			return nil
 		}
