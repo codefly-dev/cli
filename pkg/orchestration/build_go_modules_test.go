@@ -13,7 +13,6 @@ import (
 
 	builderv1 "github.com/codefly-dev/core/generated/go/codefly/services/builder/v1"
 
-	"github.com/codefly-dev/cli/pkg/redact"
 	"github.com/stretchr/testify/require"
 )
 
@@ -250,9 +249,18 @@ func TestProxiesForResolvesRootsAgainstTheContext(t *testing.T) {
 // which is logged verbatim: a git remote rewritten with a CI token must not
 // reach it.
 func TestGoCommandOutputHasNoURLCredentials(t *testing.T) {
-	redacted := redact.URLCredentials("fatal: could not read from https://x-access-token:not-a-real-token@github.com/example-org/lib.git/")
-	require.NotContains(t, redacted, "not-a-real-token")
-	require.Contains(t, redacted, "https://***@github.com/example-org/lib.git/")
+	// The real go command, offline: it refuses this requirement while parsing
+	// go.mod and prints the path it refused, credential included. Calling the
+	// redaction helper alone would hold even if runGoCommand stopped using it.
+	dir := t.TempDir()
+	const manifest = "module example.test/app\n\ngo 1.22\n\n" +
+		`require "https://x-access-token:not-a-real-token@git.invalid/team/lib.git" v1.0.0` + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(manifest), 0o600))
+
+	err := runGoCommand(context.Background(), dir, append(os.Environ(), "GOFLAGS=-mod=mod", "GOPROXY=off", "GOWORK=off"), "mod", "download")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "git.invalid/team/lib.git", "the go command must have printed the refused path for this to prove anything")
+	require.NotContains(t, err.Error(), "not-a-real-token")
 }
 
 // TestAGoModuleRecipeIsNotBuiltWithoutItsProxies pins the refusal that keeps a

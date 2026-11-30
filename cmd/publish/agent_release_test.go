@@ -160,10 +160,14 @@ func TestModuleAndProviderSelectSourceTagGateWithoutLoaderAssets(t *testing.T) {
 func TestLoaderAssetGateSelectsRegistrationAndConformance(t *testing.T) {
 	// Loader-asset publishing requires a host that can build every loader
 	// platform plus a resolvable GitHub token — the same gate a real
-	// service/toolbox publish hits. Skip where that can't be exercised.
-	if err := checkAgentReleasePreconditions(agentPublication{Owner: publicationCLI}); err != nil {
-		t.Skipf("host cannot exercise loader-asset publishing: %v", err)
-	}
+	// service/toolbox publish hits. Stand in for such a host: the selection
+	// under test builds nothing and reaches no network, and skipping where
+	// the host is not one meant no Linux runner ever ran this.
+	previous := hostPlatform
+	hostPlatform = func() (string, string) { return "darwin", "arm64" }
+	t.Cleanup(func() { hostPlatform = previous })
+	t.Setenv("GITHUB_TOKEN", "test-token-never-sent")
+	require.NoError(t, checkAgentReleasePreconditions(agentPublication{Owner: publicationCLI}))
 	for _, tc := range []struct {
 		kind            string
 		resource        resources.AgentKind

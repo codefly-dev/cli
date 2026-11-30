@@ -78,7 +78,7 @@ func TestObserveTimeoutNamesTheWorkloadsItWaitedOnAndTheirRefusals(t *testing.T)
 	request.Timeout = 2 * time.Second
 	request.PollInterval = 20 * time.Millisecond
 	installFakeArgoSequence(t, argoProjectJSON(request.Repository), progressingApplication(request))
-	installFakeKubectl(t, eventsJSON("ReplicaSet", "api-5d9f6c7b8", "FailedCreate", quotaFail), replicaSetsJSON("api-5d9f6c7b8", "api"))
+	kubectlCalls := installFakeKubectl(t, eventsJSON("ReplicaSet", "api-5d9f6c7b8", "FailedCreate", quotaFail), replicaSetsJSON("api-5d9f6c7b8", "api"))
 
 	_, err := Observe(context.Background(), &request)
 	if err == nil {
@@ -99,7 +99,23 @@ func TestObserveTimeoutNamesTheWorkloadsItWaitedOnAndTheirRefusals(t *testing.T)
 	// still says what it was waiting on.
 	request.Timeout = time.Minute
 	ctx, cancel := context.WithCancel(context.Background())
-	time.AfterFunc(200*time.Millisecond, cancel)
+	defer cancel()
+	// Cancel once this observation is waiting, which its first cluster read
+	// shows. A timer could fire while the publication is still being
+	// verified, and that is another failure than the one under test.
+	before, err := os.ReadFile(kubectlCalls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for ctx.Err() == nil {
+			if now, readErr := os.ReadFile(kubectlCalls); readErr == nil && len(now) > len(before) {
+				cancel()
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
 	_, err = Observe(ctx, &request)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled observation = %v, want the cancellation", err)

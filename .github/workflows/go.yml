@@ -60,8 +60,14 @@ jobs:
       # Cache only compiled artifacts. Caching GOMODCACHE alongside a Go
       # toolchain directive can race setup-go's toolchain install and produce
       # tar restore conflicts.
+      #
+      # Restore everywhere, save only from `main` (the step after the gate's
+      # own work). A pull request or a merge-queue entry that saved its own
+      # copy filled the repository's cache quota with caches no other run can
+      # read, and evicted the ones on `main` that every run restores.
       - name: Restore Go build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build
           key: cli-go-build-v3-${{ matrix.gate }}-${{ runner.os }}-${{ hashFiles('go.sum') }}
@@ -108,7 +114,7 @@ jobs:
       # before both and fails fast.
       - name: Run the cross-process control-ownership proof
         if: matrix.gate == 'control-integration'
-        run: go test -tags=integration -run '^TestRunRefusesAControlAddressAnotherProcessOwns$|^TestConcurrentDisposableRunsClaimDistinctIdentities$' ./cmd/run -v
+        run: go test -tags=integration -run '^(TestRunRefusesAControlAddressAnotherProcessOwns|TestConcurrentDisposableRunsClaimDistinctIdentities|TestManagedCommandCompletesThroughIsolatedSDKSession)$' ./cmd/run -v
 
       - name: Run the in-process run-profile proof
         if: matrix.gate == 'control-integration'
@@ -165,6 +171,28 @@ jobs:
         if: matrix.gate == 'control-integration'
         run: docker pull mirror.gcr.io/library/alpine:3.22
 
+      # What becomes of a run's store container when the run ends: a disposable
+      # run's is removed, a persistent run's is kept WITH its data, however the
+      # run was stopped. The second is what stands between a developer and a
+      # deleted database, and only a real daemon can show it. Shares the alpine
+      # image pulled above.
+      - name: Prove a stopped run keeps or removes its store container as declared
+        if: matrix.gate == 'control-integration'
+        run: go test -tags=integration -run '^(TestADisposableRunsContainerIsGoneHoweverTheRunWasStopped|TestAPersistentRunsContainerAndDataSurviveHoweverTheRunWasStopped)$' ./cmd/run -v
+
+      # Keep the tag in step with runNetworkImage in
+      # pkg/orchestration/run_network_integration_test.go.
+      - name: Pull the run-network proof's image
+        if: matrix.gate == 'control-integration'
+        run: docker pull mirror.gcr.io/library/alpine:3.21
+
+      # A run removes only a network codefly created and nothing still uses;
+      # never a foreign one, never one in use. Ownership and use are the
+      # engine's to report, so the proof needs a real daemon.
+      - name: Prove a run removes only its own unused network
+        if: matrix.gate == 'control-integration'
+        run: go test -tags=integration -run '^(TestRemoveRunNetworkAgainstTheEngine|TestRecoverUnusedNetworkAgainstTheEngine|TestClearRunDockerAfterAgentExit)$' ./pkg/orchestration -v
+
       # `codefly generate` builds its containers in the CLI process rather than
       # through an agent, so no fleet rebuild can make them recoverable and no
       # unit test can prove they are: the labels and the sweep that reads them
@@ -200,6 +228,13 @@ jobs:
       - name: Prove the paired delivery image decodes what this CLI renders
         if: matrix.gate == 'control-integration'
         run: go test -tags=integration -run '^TestThePairedDeliveryImageDecodesWhatThisCLIRenders$' ./pkg/gitops -v
+
+      - name: Save Go build cache
+        if: github.event_name == 'push' && steps.go-build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ steps.go-build-cache.outputs.cache-primary-key }}
 
       # Always-run so a failed or filtered-out test still has to account for
       # the rows its job claimed. Keep these last: they audit every step above.
@@ -265,8 +300,10 @@ jobs:
       # -cover. Compiled artifacts only, as in the quality gates above. Test
       # RESULTS are never reused from it: -race and -coverprofile already make
       # a run uncacheable, and -count=1 says so.
+      # Restored everywhere and saved only from `main`, as above.
       - name: Restore Go build cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: go-build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build
           key: cli-go-build-v3-test-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('go.sum') }}
@@ -294,6 +331,13 @@ jobs:
           go test -failfast -v -json -race -count=1 -parallel=4 -timeout=4m -coverprofile=cover.out -covermode=atomic "${args[@]}" \
             | tee test.json \
             | jq -rj --unbuffered 'select(.Action == "output" or .Action == "build-output") | .Output'
+
+      - name: Save Go build cache
+        if: github.event_name == 'push' && steps.go-build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ steps.go-build-cache.outputs.cache-primary-key }}
 
       - name: Report test timings
         if: always()

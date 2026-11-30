@@ -283,7 +283,13 @@ func gateCallSites(t *testing.T) map[string]map[string]bool {
 		if relErr != nil {
 			return relErr
 		}
-		for _, match := range gateCall.FindAllStringSubmatch(readFile(t, path), -1) {
+		body := readFile(t, path)
+		// Every match holds this literal; the expression has no literal
+		// prefix of its own and is slow over the whole tree without it.
+		if !strings.Contains(body, "Gate(") {
+			return nil
+		}
+		for _, match := range gateCall.FindAllStringSubmatch(body, -1) {
 			if sites[match[1]] == nil {
 				sites[match[1]] = map[string]bool{}
 			}

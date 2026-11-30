@@ -49,8 +49,10 @@ func TestPreparedGitOpsPublicationDispatchesAndConsumesAuthority(t *testing.T) {
 	if _, err := p.ApplyPreparedMutation(ctx, token); err == nil {
 		t.Fatal("publication without workspace.gitops unexpectedly succeeded")
 	}
-	if _, err := p.ApplyPreparedMutation(ctx, token); err == nil {
-		t.Fatal("failed publication authority was not consumed")
+	// Consumed, and refused for that: with no gitops configuration a second
+	// publication would fail anyway, so any error would not show it.
+	if _, err := p.ApplyPreparedMutation(ctx, token); err == nil || !strings.Contains(err.Error(), "already-consumed") {
+		t.Fatalf("second apply = %v, want the consumed-authority refusal", err)
 	}
 }
 
@@ -79,9 +81,17 @@ func TestPreparedFileMutationAppliesOnceThenIsConsumed(t *testing.T) {
 		t.Errorf("after prepared edit = %q, want bye", data)
 	}
 
-	// The token is single-use — a second apply must fail.
-	if _, err := p.ApplyPreparedMutation(ctx, token); err == nil {
-		t.Error("prepared mutation token should be single-use")
+	// The token is single-use. Put the original text back first: with "hi"
+	// gone the edit could not match again, and that failure would pass for
+	// the refusal. Refused as consumed, the file stays as it is.
+	if err := p.WriteFile(ctx, fixtureFile, []byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.ApplyPreparedMutation(ctx, token); err == nil || !strings.Contains(err.Error(), "already-consumed") {
+		t.Errorf("second apply = %v, want the consumed-token refusal", err)
+	}
+	if data, _ := p.ReadFile(ctx, fixtureFile); string(data) != "hi" {
+		t.Errorf("a consumed token edited the file again: %q", data)
 	}
 }
 
@@ -152,7 +162,7 @@ type mutationExecutorStub struct {
 	deployResult DeployResult
 }
 
-func (mutationExecutorStub) ApplyEdit(context.Context, Edit) error {
+func (mutationExecutorStub) runEdit(context.Context, Edit) error {
 	return nil
 }
 

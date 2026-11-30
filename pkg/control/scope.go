@@ -139,10 +139,16 @@ func (s *serviceScope) Search(ctx context.Context, req SearchRequest) ([]SearchH
 }
 
 func (s *serviceScope) ApplyEdit(ctx context.Context, edit Edit) error {
+	if err := s.plane.refuseDirectEdit(); err != nil {
+		return err
+	}
 	return applyEditWith(ctx, s.fileOps(), edit)
 }
 
 func (s *serviceScope) BatchApplyEdits(ctx context.Context, edits []Edit) error {
+	if err := s.plane.refuseDirectEdit(); err != nil {
+		return err
+	}
 	return batchApplyEditsWith(ctx, s.fileOps(), edits)
 }
 

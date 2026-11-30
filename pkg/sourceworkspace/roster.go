@@ -23,6 +23,12 @@ type Plugin struct {
 	Info  *agentv1.AgentInformation
 }
 
+// probeBudget bounds one candidate's inspection: the manager's own startup and
+// dial budgets, plus the discovery RPC. A shorter bound refuses an agent the
+// manager would still have started. Tests shorten it to observe that the
+// probe is bounded by it; nothing else assigns it.
+var probeBudget = manager.DefaultStartupTimeout + 2*manager.DefaultDialTimeout
+
 // DiscoverPlugins inspects installed service agents without invoking lifecycle
 // operations. An uninspectable candidate is an error: silently dropping it
 // could turn an ambiguous selection into a different, apparently unique one.
@@ -37,8 +43,7 @@ func DiscoverPlugins(ctx context.Context) ([]Plugin, error) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// Preserve the manager's startup/dial budgets and bound the discovery RPC too.
-		probeCtx, cancel := context.WithTimeout(ctx, manager.DefaultStartupTimeout+2*manager.DefaultDialTimeout)
+		probeCtx, cancel := context.WithTimeout(ctx, probeBudget)
 		agent, info, err := services.InspectAgent(probeCtx, selected)
 		cancel()
 		if errors.Is(err, contract.ErrIncompatible) || errors.Is(err, manager.ErrAgentVersionMismatch) {

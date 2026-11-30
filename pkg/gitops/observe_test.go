@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -142,7 +144,8 @@ func TestObserveRejectsPublishedSubtreeDigestMismatchBeforePollingArgo(t *testin
 }
 
 func TestObserveRejectsSignedPublicationWithDifferentServiceBytes(t *testing.T) {
-	request := observedPublication(t)
+	// It pushes a commit, so the publication is its own.
+	request := newObservedPublication(t)
 	work := t.TempDir()
 	gitRun(t, "", "clone", request.Repository, work)
 	gitRun(t, work, "checkout", "codefly/promote-payments-local")
@@ -298,7 +301,71 @@ printf '%s\n' "$CODEFLY_TEST_GH_RESPONSE"
 	}
 }
 
+// sharedObservation is the one signed publication the observe tests read. A
+// publication costs a bare repository, a render, a key and three prepares;
+// observation only clones it, and writes nothing but an evidence receipt under
+// the request's workspace root, so every test can read the same one.
+var sharedObservation struct {
+	once    sync.Once
+	built   bool
+	request ObserveRequest
+	env     map[string]string
+}
+
+// persistentFixture stands in for the test that happens to build a shared
+// fixture: its directories outlive that test (they sit in the test binary's
+// own temporary directory, which internal/testhome removes), and the
+// environment it sets is recorded so later tests can set it again.
+type persistentFixture struct {
+	testing.TB
+	root string
+	dirs int
+	env  map[string]string
+}
+
+func (f *persistentFixture) TempDir() string {
+	f.dirs++
+	dir := filepath.Join(f.root, fmt.Sprintf("%03d", f.dirs))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		f.Fatal(err)
+	}
+	return dir
+}
+
+func (f *persistentFixture) Setenv(name, value string) {
+	f.env[name] = value
+	f.TB.Setenv(name, value)
+}
+
+// observedPublication answers a request for the shared publication, with a
+// workspace root of the test's own and the signing environment the
+// publication was made under. A test that changes the published repository
+// builds a private one with newObservedPublication.
 func observedPublication(t *testing.T) ObserveRequest {
+	t.Helper()
+	sharedObservation.once.Do(func() {
+		root, err := os.MkdirTemp("", "gitops-observed-publication-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture := &persistentFixture{TB: t, root: root, env: map[string]string{}}
+		sharedObservation.request = newObservedPublication(fixture)
+		sharedObservation.env = fixture.env
+		sharedObservation.built = true
+	})
+	if !sharedObservation.built {
+		t.Fatal("the shared publication failed to build in an earlier test")
+	}
+	for name, value := range sharedObservation.env {
+		t.Setenv(name, value)
+	}
+	request := sharedObservation.request
+	request.Applications = slices.Clone(request.Applications)
+	request.WorkspaceRoot = t.TempDir()
+	return request
+}
+
+func newObservedPublication(t testing.TB) ObserveRequest {
 	t.Helper()
 	remote := createBareRepository(t)
 	workspace := loadGitopsWorkspace(t, remote)

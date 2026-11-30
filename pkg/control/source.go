@@ -138,7 +138,27 @@ func searchWith(ctx context.Context, ops codecore.FileOperation, req SearchReque
 // NewText; otherwise OldText → NewText (all occurrences). A non-whole edit whose
 // OldText is absent is an error, so a no-op edit never passes silently. This is
 // the generic, plugin-free edit path; language-aware edits are a plugin concern.
+//
+// An edit overwrites source, so under prepared authority it is refused
+// directly, as Deploy is: the caller prepares a MutationFile and applies it.
 func (p *planeImpl) ApplyEdit(ctx context.Context, edit Edit) error {
+	if err := p.refuseDirectEdit(); err != nil {
+		return err
+	}
+	return p.runEdit(ctx, edit)
+}
+
+// refuseDirectEdit is the prepared-authority refusal the direct edit entry
+// points share, on the plane and on a service scope bound to it.
+func (p *planeImpl) refuseDirectEdit() error {
+	if p.gate.currentMode() == AuthorityPrepared {
+		return fmt.Errorf("edit requires preparation under prepared authority; use PrepareMutation then ApplyPreparedMutation")
+	}
+	return nil
+}
+
+// runEdit applies an edit that already passed the gate.
+func (p *planeImpl) runEdit(ctx context.Context, edit Edit) error {
 	ops, _, err := p.fileOps(ctx)
 	if err != nil {
 		return err
@@ -162,8 +182,12 @@ func applyEditWith(ctx context.Context, ops codecore.FileOperation, edit Edit) e
 
 // BatchApplyEdits applies edits transactionally: it snapshots every touched
 // file first, applies in order, and on any failure restores all snapshots so a
-// partial batch never lands.
+// partial batch never lands. No mutation kind carries a batch, so under
+// prepared authority each edit is prepared and applied on its own.
 func (p *planeImpl) BatchApplyEdits(ctx context.Context, edits []Edit) error {
+	if err := p.refuseDirectEdit(); err != nil {
+		return err
+	}
 	ops, _, err := p.fileOps(ctx)
 	if err != nil {
 		return err

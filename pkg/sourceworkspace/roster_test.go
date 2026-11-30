@@ -1,10 +1,12 @@
 package sourceworkspace
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/codefly-dev/core/agents/manager"
 	agentv1 "github.com/codefly-dev/core/generated/go/codefly/services/agent/v1"
@@ -37,11 +39,27 @@ func TestSourceSelectionUsesRunningAgentsWithoutCompiledPins(t *testing.T) {
 	selected, err := selectPlugin(t.Context(), root)
 	require.NoError(t, err)
 	require.Equal(t, "example.test/unknown-source-agent:0.0.1", selected.Identifier())
+	// The probe once gave up at a hard-coded 15s, short of what the manager
+	// allows an agent to start in. Three observations hold the repair without
+	// waiting that long: the default covers the manager's budgets, the probe
+	// is bounded by that value and nothing shorter, and a slow start inside
+	// the bound is selected.
 	t.Run("manager startup budget", func(t *testing.T) {
-		t.Setenv("TEST_SOURCE_STARTUP_DELAY", "16s")
+		require.GreaterOrEqual(t, probeBudget, manager.DefaultStartupTimeout+2*manager.DefaultDialTimeout,
+			"the probe must not give up before the manager would")
+		defaultBudget := probeBudget
+		t.Cleanup(func() { probeBudget = defaultBudget })
+
+		t.Setenv("TEST_SOURCE_STARTUP_DELAY", "1s")
 		slowSelection, err := selectPlugin(t.Context(), root)
 		require.NoError(t, err)
 		require.Equal(t, selected, slowSelection)
+
+		probeBudget = 200 * time.Millisecond
+		_, err = selectPlugin(t.Context(), root)
+		require.ErrorContains(t, err, "cannot discover source agents",
+			"a start slower than the probe budget is refused, so the budget is what bounds the probe")
+		require.ErrorContains(t, err, context.DeadlineExceeded.Error())
 	})
 	linkedRoot := filepath.Join(t.TempDir(), "linked-source")
 	require.NoError(t, os.Symlink(root, linkedRoot))

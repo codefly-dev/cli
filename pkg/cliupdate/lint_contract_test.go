@@ -19,7 +19,9 @@ type goWorkflowJob struct {
 	TimeoutMin string `yaml:"timeout-minutes"`
 	Strategy   struct {
 		Matrix struct {
-			Gate []string `yaml:"gate"`
+			Include []struct {
+				Gate string `yaml:"gate"`
+			} `yaml:"include"`
 		} `yaml:"matrix"`
 	} `yaml:"strategy"`
 	Steps []goWorkflowStep `yaml:"steps"`
@@ -111,7 +113,16 @@ func TestLintJobIsPullRequestScopedWithHeadroom(t *testing.T) {
 	if !found {
 		t.Fatal("quality job is missing")
 	}
-	if slices.Contains(quality.Strategy.Matrix.Gate, "lint") {
+	var gates []string
+	for _, entry := range quality.Strategy.Matrix.Include {
+		gates = append(gates, entry.Gate)
+	}
+	// The workflow lists its gates under matrix.include; an empty list here
+	// means this reads the wrong place and the check below could never fail.
+	if len(gates) == 0 {
+		t.Fatal("the quality job declares no gate under strategy.matrix.include")
+	}
+	if slices.Contains(gates, "lint") {
 		t.Fatal("lint must not be a quality gate: those run on push, where only-new-issues has no baseline")
 	}
 

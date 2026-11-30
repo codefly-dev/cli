@@ -30,8 +30,27 @@ func TestEnvAndJSONFlagsPresent(t *testing.T) {
 	}
 }
 
+// The plan command refuses both modes together, before anything is loaded.
+// Calling the error constructor alone would hold whatever the command did.
 func TestPlanRejectsConflictingModes(t *testing.T) {
-	require.Error(t, errMutuallyExclusive("--validate-only", "--refresh-only"))
+	// An empty directory: with one mode the command gets past the check and
+	// fails on the missing workspace, never on a real one.
+	t.Chdir(t.TempDir())
+	set := func(validateOnly, refreshOnly string) {
+		t.Helper()
+		require.NoError(t, planCmd.Flags().Set("validate-only", validateOnly))
+		require.NoError(t, planCmd.Flags().Set("refresh-only", refreshOnly))
+	}
+	t.Cleanup(func() { set("false", "false") })
+
+	set("true", "true")
+	err := planCmd.RunE(planCmd, []string{"binding"})
+	require.ErrorContains(t, err, "--validate-only and --refresh-only are mutually exclusive")
+
+	set("true", "false")
+	err = planCmd.RunE(planCmd, []string{"binding"})
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "mutually exclusive", "one mode alone is not a conflict")
 }
 
 // Each subcommand owns its own env/json flags. With the earlier shared package

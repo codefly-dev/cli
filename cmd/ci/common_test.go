@@ -168,16 +168,19 @@ func TestCIWithPlanOptionsContinuesIndependentWorkAndBlocksDependents(t *testing
 func TestCIWithPlanOptionsFailFastStopsUnscheduledWork(t *testing.T) {
 	_, workspace := loadSchedulerFixture(t)
 	plan := &Plan{Services: []PlannedService{{Service: "management/organization"}, {Service: "management/worker"}}}
-	var workerRan atomic.Bool
+	var organizationRan, workerRan atomic.Bool
 	err := WithPlanOptions(context.Background(), workspace, plan, func(_ context.Context, _ *resources.Workspace, _ *resources.Module, service *resources.Service) error {
 		if resources.WithUnique(service).Unique() == "management/organization" {
+			organizationRan.Store(true)
 			return errors.New("stop now")
 		}
 		workerRan.Store(true)
 		return nil
 	}, ScheduleOptions{Jobs: 1, FailFast: true})
-	if err == nil || workerRan.Load() {
-		t.Fatalf("fail-fast result: error=%v worker_ran=%v", err, workerRan.Load())
+	// The failure that stopped the schedule, from the task that ran: a setup
+	// error that started nothing would otherwise pass for fail-fast.
+	if err == nil || !strings.Contains(err.Error(), "stop now") || !organizationRan.Load() || workerRan.Load() {
+		t.Fatalf("fail-fast result: error=%v organization_ran=%v worker_ran=%v", err, organizationRan.Load(), workerRan.Load())
 	}
 }
 

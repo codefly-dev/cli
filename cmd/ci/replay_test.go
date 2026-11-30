@@ -14,6 +14,22 @@ import (
 	"github.com/codefly-dev/core/resources"
 )
 
+// replayRefusals is the refusal each altered or incompatible plan earns.
+var replayRefusals = map[string]string{
+	"reasons":     "CI plan was altered",
+	"paths":       "CI plan was altered",
+	"tasks":       "CI plan was altered",
+	"topology":    "CI plan was altered",
+	"stage":       "CI plan was altered",
+	"fingerprint": "CI plan was altered",
+	"all":         "CI plan was altered",
+	"revision":    "stale CI plan: candidate revision changed",
+	"content":     "stale CI plan: local source contents changed",
+	"ignored":     "stale CI plan: local source contents changed",
+	"bounds":      "--plan requires independent",
+	"schema":      "incompatible CI replay plan",
+}
+
 func TestReplayPreservesSelectionAndRejectsAlterations(t *testing.T) {
 	for _, scenario := range []string{"roundtrip", "reasons", "paths", "tasks", "topology", "stage", "fingerprint", "revision", "content", "ignored", "all", "bounds", "schema"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -75,8 +91,10 @@ func TestReplayPreservesSelectionAndRejectsAlterations(t *testing.T) {
 				if !reflect.DeepEqual(actual, plan) {
 					t.Fatalf("selection changed: %#v", actual)
 				}
-			} else if err == nil {
-				t.Fatal("accepted altered or incompatible plan")
+			} else if want := replayRefusals[scenario]; err == nil || !strings.Contains(err.Error(), want) {
+				// The refusal each alteration earns, not any error: a fixture
+				// that failed for its own reasons would pass for a refusal.
+				t.Fatalf("readReplayPlan = %v, want it refused with %q", err, want)
 			}
 		})
 	}
@@ -243,8 +261,8 @@ func TestReplayBindsTasksAndDispatchesBuildPrerequisites(t *testing.T) {
 		{Phases: invocation.Phases, Suites: []string{"unit"}, RuntimeContext: "free"},
 		{Phases: invocation.Phases, Suites: invocation.Suites, RuntimeContext: "container"},
 	} {
-		if _, err := readReplayPlan(ctx, workspace, file, &options, changed); err == nil {
-			t.Fatalf("accepted changed invocation: %+v", changed)
+		if _, err := readReplayPlan(ctx, workspace, file, &options, changed); err == nil || !strings.Contains(err.Error(), "CI plan was altered") {
+			t.Fatalf("changed invocation %+v = %v, want it refused as altered", changed, err)
 		}
 	}
 	actual, err := readReplayPlan(ctx, workspace, file, &options, invocation)
@@ -277,8 +295,8 @@ func TestReplayBindsTasksAndDispatchesBuildPrerequisites(t *testing.T) {
 	if err := os.WriteFile(file, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readReplayPlan(ctx, workspace, file, &options, invocation); err == nil {
-		t.Fatal("accepted removed task prerequisites")
+	if _, err := readReplayPlan(ctx, workspace, file, &options, invocation); err == nil || !strings.Contains(err.Error(), "CI plan was altered") {
+		t.Fatalf("removed task prerequisites = %v, want them refused as altered", err)
 	}
 }
 

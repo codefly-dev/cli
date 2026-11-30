@@ -3,6 +3,7 @@ package orchestration_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/codefly-dev/cli/cmd/common"
 	"github.com/codefly-dev/cli/pkg/orchestration"
@@ -215,7 +216,7 @@ signalled:
 	require.NoError(t, err)
 	expected = append(expected, createActionsWithRound(2, start, orchestration.RuntimeInit, orchestration.RuntimeStart)...)
 
-	<-stopped
+	require.NoError(t, awaitPlaybook(t, stopped), "the playbook ended in error, which the recorded actions alone would not show")
 	require.Equal(t, expected, playbook.Executed())
 }
 
@@ -272,7 +273,7 @@ signalled:
 
 	err = playbook.Seed(ctx, orchestration.Action{Type: orchestration.RuntimeInit, Service: org})
 	require.NoError(t, err)
-	<-stopped
+	require.NoError(t, awaitPlaybook(t, stopped), "the playbook ended in error, which the recorded actions alone would not show")
 
 	// New ones
 	executed = playbook.Executed()[len(executed):]
@@ -340,7 +341,7 @@ signalled:
 	err = playbook.Seed(ctx, orchestration.Action{Type: orchestration.RuntimeInit, Service: org})
 	require.NoError(t, err)
 
-	<-stopped
+	require.NoError(t, awaitPlaybook(t, stopped), "the playbook ended in error, which the recorded actions alone would not show")
 	// New ones
 	executed = playbook.Executed()[len(executed):]
 	expected = createCombinedActionsWithRound(2, []string{org, start}, orchestration.RuntimeInit, orchestration.RuntimeStart)
@@ -400,7 +401,7 @@ signalled:
 	err = playbook.Seed(ctx, orchestration.Action{Type: orchestration.RuntimeInit, Service: org})
 	require.NoError(t, err)
 
-	<-stopped
+	require.NoError(t, awaitPlaybook(t, stopped), "the playbook ended in error, which the recorded actions alone would not show")
 	// New ones
 	executed = playbook.Executed()[len(executed):]
 	// We propagate all
@@ -549,7 +550,9 @@ signalled:
 	err = playbook.Seed(ctx, orchestration.Action{Type: orchestration.RuntimeLoad, Service: start})
 	require.NoError(t, err)
 
-	<-stopped
+	// Bounded, and no more: the run is stopped by the test once the failure is
+	// signalled, and what Begin answers then is not what this test is about.
+	_ = awaitPlaybook(t, stopped)
 	// New ones
 	executed = playbook.Executed()[len(executed):]
 	// We don't propagate to start
@@ -607,7 +610,9 @@ signalled:
 	err = playbook.Seed(ctx, orchestration.Action{Type: orchestration.RuntimeInit, Service: org})
 	require.NoError(t, err)
 
-	<-stopped
+	// Bounded, and no more: the run is stopped by the test once the failure is
+	// signalled, and what Begin answers then is not what this test is about.
+	_ = awaitPlaybook(t, stopped)
 	// New ones
 	executed = playbook.Executed()[len(executed):]
 	expected = createCombinedActionsWithRound(2, []string{org, start}, orchestration.RuntimeInit, orchestration.RuntimeStart)
@@ -632,4 +637,19 @@ func TestPlaybookBeginRejectsAnEmptySeed(t *testing.T) {
 	require.Error(t, err, "an empty seed must not hang the run")
 	require.Contains(t, err.Error(), "no actions")
 	require.Empty(t, playbook.Executed())
+}
+
+// awaitPlaybook waits for Begin's result, bounded: an action is recorded
+// before it runs, so only the result tells a run that finished from one whose
+// last action failed, and an unbounded wait turns a playbook that never ends
+// into a package timeout with no failure of its own.
+func awaitPlaybook(t *testing.T, stopped <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-stopped:
+		return err
+	case <-time.After(30 * time.Second):
+		t.Fatal("the playbook did not end within 30s")
+		return nil
+	}
 }

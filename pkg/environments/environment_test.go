@@ -350,34 +350,43 @@ environments:
 	}
 }
 
-// A declared service-secrets block whose store name/kind is missing (here a
-// mistyped `secret-stores:` key that YAML silently drops) must fail at load
-// rather than reach the cluster as an ExternalSecret pointing at store "".
+// A declared service-secrets block whose store name or kind is missing must
+// fail at load rather than reach the cluster as an ExternalSecret pointing at
+// store "". A mistyped `secret-stores:` key is refused by the strict decoder
+// before the store is validated at all, so the empty name and the empty kind
+// each get a case that reaches the validator.
 func TestEnvironmentServiceSecretsRejectsEmptyStore(t *testing.T) {
-	root := t.TempDir()
-	workspace := `name: platform
+	for _, tc := range []struct {
+		name  string
+		store string
+		want  string
+	}{
+		{"mistyped key", "      secret-stores:\n        name: azure-keyvault-prod\n        kind: ClusterSecretStore\n", "field secret-stores not found"},
+		{"empty name", "      secret-store:\n        name: \"\"\n        kind: ClusterSecretStore\n", "name cannot be empty"},
+		{"empty kind", "      secret-store:\n        name: azure-keyvault-prod\n        kind: \"\"\n", "kind cannot be empty"},
+		{"no store", "", "name cannot be empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			workspace := `name: platform
 layout: modules
 environments:
   - name: prod
     namespace: platform
     service-secrets:
-      secret-stores:
-        name: azure-keyvault-prod
-        kind: ClusterSecretStore
-      services:
+` + tc.store + `      services:
         accounts:
           remote-keys:
             idkit-client-secret: idkit/prod/client-secret
 `
-	if err := os.WriteFile(filepath.Join(root, resources.WorkspaceConfigurationName), []byte(workspace), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := loadDeploymentWorkspace(context.Background(), root)
-	if err == nil {
-		t.Fatal("expected load to fail for empty service-secrets store")
-	}
-	if !strings.Contains(err.Error(), "secret-store") {
-		t.Fatalf("error = %v, want it to mention secret-store", err)
+			if err := os.WriteFile(filepath.Join(root, resources.WorkspaceConfigurationName), []byte(workspace), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := loadDeploymentWorkspace(context.Background(), root)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("load = %v, want it refused with %q", err, tc.want)
+			}
+		})
 	}
 }
 
