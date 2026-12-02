@@ -123,7 +123,7 @@ func TestReleaseSourceAttestation(t *testing.T) {
 						t.Fatalf("report missing %s: %s", want, payload)
 					}
 				}
-				body := releasePRBody(releaseOptions{}, "0.1.0", "v0.1.1", &evidence)
+				body := releasePRBody(&releaseOptions{}, "0.1.0", "v0.1.1", &evidence)
 				if !strings.Contains(body, head) || !strings.Contains(body, "run 42") {
 					t.Fatalf("PR omitted evidence: %s", body)
 				}

@@ -4072,7 +4072,8 @@ It is refused unless the tag is the latest one, this command released it, it
 shipped no asset, and every run its push started has ended without a success.
 A run still in progress, or one that succeeded, means the asset may only be
 late: run again without `--abandon` to wait for it. The abandoned tag stays as
-it is; the release log names the failed run.
+it is; the release log names the failed run. Once the next version's release
+PR is merged, the plain re-run that tags it does not wait on the abandoned tag.
 
 The command prints the chosen source path and the location of
 `release-report.json` in a temporary directory outside the checkout, retained

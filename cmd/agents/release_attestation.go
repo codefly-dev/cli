@@ -87,7 +87,7 @@ func findSourceAttestation(ctx context.Context, checks checkRunsSource, actions 
 			return nil, err
 		}
 		for _, check := range result.CheckRuns {
-			if check.GetHeadSHA() == head && check.GetStatus() == "completed" && check.GetConclusion() == "success" && check.GetApp().GetSlug() == "github-actions" && check.GetCheckSuite().GetID() != 0 {
+			if check.GetHeadSHA() == head && check.GetStatus() == runCompleted && check.GetConclusion() == runSucceeded && check.GetApp().GetSlug() == "github-actions" && check.GetCheckSuite().GetID() != 0 {
 				suites[check.GetCheckSuite().GetID()] = true
 			}
 		}
@@ -106,7 +106,7 @@ func findSourceAttestation(ctx context.Context, checks checkRunsSource, actions 
 			return nil, err
 		}
 		for _, run := range result.WorkflowRuns {
-			if isCIWorkflow(run) && run.GetID() != 0 && run.GetName() != "" && run.GetHeadSHA() == head && run.GetStatus() == "completed" && run.GetConclusion() == "success" && suites[run.GetCheckSuiteID()] {
+			if isCIWorkflow(run) && run.GetID() != 0 && run.GetName() != "" && run.GetHeadSHA() == head && run.GetStatus() == runCompleted && run.GetConclusion() == runSucceeded && suites[run.GetCheckSuiteID()] {
 				return &sourceAttestation{Workflow: run.GetName(), RunID: run.GetID(), SHA: head}, nil
 			}
 		}

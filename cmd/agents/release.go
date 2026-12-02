@@ -92,7 +92,7 @@ Examples:
 		o.noWait, _ = cmd.Flags().GetBool("no-wait")
 		o.noAttestation, _ = cmd.Flags().GetBool("no-attestation")
 		o.abandon, _ = cmd.Flags().GetString("abandon")
-		return runAgentRelease(ctx, o)
+		return runAgentRelease(ctx, &o)
 	},
 }
 
@@ -130,7 +130,7 @@ var (
 // so tests can drive the release flow without a real, minutes-long CI build.
 var runReleaseGate = runReleaseGateExec
 
-func runAgentRelease(ctx context.Context, o releaseOptions) error {
+func runAgentRelease(ctx context.Context, o *releaseOptions) error {
 	if _, err := bumpFrom(&semver.Version{}, o.bump); err != nil {
 		return err
 	}
@@ -149,44 +149,9 @@ func runAgentRelease(ctx context.Context, o releaseOptions) error {
 		return err
 	}
 
-	abandoned := false
-	// Resume the most recent release when it was tagged through this flow but
-	// its asset has not published yet. Finishing that release (verify/wait)
-	// instead of cutting a newer tag on top of an unpublished one is what keeps
-	// a slow or flaky goreleaser run from making every re-run bump the version
-	// further and abandon the release it was meant to confirm. Only a version
-	// this tool released (its release/<tag> PR is merged) is resumed, so an
-	// unrelated old tag that never shipped an asset does not block new releases.
-	if latest != nil {
-		latestTag := "v" + latest.String()
-		pr, ferr := target.findPRForBranch(ctx, releaseBranch(latestTag))
-		if ferr != nil {
-			return ferr
-		}
-		if pr != nil && prMerged(pr) {
-			published, perr := target.assetPublished(ctx, latest.String(), extraPlatform)
-			if perr != nil || !published {
-				if o.abandon == "" {
-					cli.Info("resuming release %s: confirming its published asset", latestTag)
-					return target.verifyPublishedAsset(ctx, latest.String(), extraPlatform)
-				}
-				// The operator says this tag can never publish. Believe it only
-				// with the evidence: it is this tag, and its release run is over
-				// and did not succeed. Then the next version is cut below.
-				if perr != nil {
-					return fmt.Errorf("cannot abandon %s: could not read its release assets: %w", latestTag, perr)
-				}
-				run, aerr := target.abandonable(ctx, latestTag, o.abandon)
-				if aerr != nil {
-					return aerr
-				}
-				cli.Info("abandoning %s: its release run did not succeed (%s) and it shipped no asset; cutting the next version", latestTag, run)
-				abandoned = true
-			}
-		}
-	}
-	if o.abandon != "" && !abandoned {
-		return fmt.Errorf("cannot abandon %s: only the latest tag can be abandoned, and only when this command released it and it shipped no asset (the latest tag is %s)", o.abandon, describeLatest(latest))
+	done, err := target.resumeOrAbandonLatest(ctx, latest, manifest.Version, o, extraPlatform)
+	if done || err != nil {
+		return err
 	}
 
 	// Resume a release whose PR is merged but whose tag was never cut, when
@@ -508,7 +473,7 @@ func (t *releaseTarget) latestRemoteTag(ctx context.Context) (*semver.Version, e
 // commits (pin + version bump together), pushes, and opens the PR. On any
 // failure before the PR is open it restores the working tree to main so the
 // operator's checkout is left exactly as it was found.
-func (t *releaseTarget) openReleasePR(ctx context.Context, o releaseOptions, m *publish.Manifest, newVer *semver.Version, branch string) (_ *github.PullRequest, err error) {
+func (t *releaseTarget) openReleasePR(ctx context.Context, o *releaseOptions, m *publish.Manifest, newVer *semver.Version, branch string) (_ *github.PullRequest, err error) {
 	if perr := t.assertReleasable(ctx); perr != nil {
 		return nil, perr
 	}
@@ -565,7 +530,7 @@ func (t *releaseTarget) openReleasePR(ctx context.Context, o releaseOptions, m *
 	return pr, nil
 }
 
-func releasePRBody(o releaseOptions, from, tag string, sourceReport *releaseSourceReport) string {
+func releasePRBody(o *releaseOptions, from, tag string, sourceReport *releaseSourceReport) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Release %s (from %s).\n\n", tag, from)
 	if o.pin != "" {
@@ -764,6 +729,82 @@ func (t *releaseTarget) verifyPublishedAsset(ctx context.Context, version, extra
 		version, strings.Join(missingPlatforms(required, shipped), " "), strings.Join(shipped, " "))
 }
 
+// GitHub's words for a run that is over, and for one that passed.
+const (
+	runCompleted = "completed"
+	runSucceeded = "success"
+)
+
+// resumeOrAbandonLatest handles a latest tag that shipped no asset. done means
+// the command ends here (the tag was verified, or could not be).
+//
+// Resume the most recent release when it was tagged through this flow but its
+// asset has not published yet. Finishing that release (verify/wait) instead of
+// cutting a newer tag on top of an unpublished one is what keeps a slow or
+// flaky goreleaser run from making every re-run bump the version further and
+// abandon the release it was meant to confirm. Only a version this tool
+// released (its release/<tag> PR is merged) is resumed, so an unrelated old tag
+// that never shipped an asset does not block new releases.
+//
+// --abandon says the tag can never publish. It is believed only with the
+// evidence (abandonable), and then the next version is cut. Once that next
+// version's own release PR is merged, the decision is on the default branch:
+// the re-run that tags it does not wait on the abandoned tag again.
+func (t *releaseTarget) resumeOrAbandonLatest(ctx context.Context, latest, manifest *semver.Version, o *releaseOptions, extraPlatform string) (done bool, err error) {
+	refuse := func() (bool, error) {
+		return true, fmt.Errorf("cannot abandon %s: only the latest tag can be abandoned, and only when this command released it and it shipped no asset (the latest tag is %s)", o.abandon, describeLatest(latest))
+	}
+	if latest == nil {
+		if o.abandon != "" {
+			return refuse()
+		}
+		return false, nil
+	}
+	latestTag := "v" + latest.String()
+	pr, err := t.findPRForBranch(ctx, releaseBranch(latestTag))
+	if err != nil {
+		return true, err
+	}
+	if pr == nil || !prMerged(pr) {
+		if o.abandon != "" {
+			return refuse()
+		}
+		return false, nil
+	}
+	published, perr := t.assetPublished(ctx, latest.String(), extraPlatform)
+	if perr == nil && published {
+		if o.abandon != "" {
+			return refuse()
+		}
+		return false, nil
+	}
+	if o.abandon == "" {
+		// A later version this tool already merged on top of it was cut by an
+		// abandon: tag that one, below.
+		if manifest != nil && manifest.GreaterThan(latest) {
+			next, nerr := t.findPRForBranch(ctx, releaseBranch("v"+manifest.String()))
+			if nerr != nil {
+				return true, nerr
+			}
+			if next != nil && prMerged(next) {
+				cli.Info("%s shipped no asset and v%s was released past it (%s); not waiting on it", latestTag, manifest.String(), next.GetHTMLURL())
+				return false, nil
+			}
+		}
+		cli.Info("resuming release %s: confirming its published asset", latestTag)
+		return true, t.verifyPublishedAsset(ctx, latest.String(), extraPlatform)
+	}
+	if perr != nil {
+		return true, fmt.Errorf("cannot abandon %s: could not read its release assets: %w", latestTag, perr)
+	}
+	run, err := t.abandonable(ctx, latestTag, o.abandon)
+	if err != nil {
+		return true, err
+	}
+	cli.Info("abandoning %s: its release run did not succeed (%s) and it shipped no asset; cutting the next version", latestTag, run)
+	return false, nil
+}
+
 func describeLatest(latest *semver.Version) string {
 	if latest == nil {
 		return "none"
@@ -811,10 +852,10 @@ func (t *releaseTarget) abandonable(ctx context.Context, latestTag, named string
 		if run.GetHeadBranch() != latestTag {
 			continue
 		}
-		if run.GetStatus() != "completed" {
+		if run.GetStatus() != runCompleted {
 			return "", fmt.Errorf("cannot abandon %s: its release run is still %s and may publish (%s); re-run without --abandon to wait for it", latestTag, run.GetStatus(), run.GetHTMLURL())
 		}
-		if run.GetConclusion() == "success" {
+		if run.GetConclusion() == runSucceeded {
 			return "", fmt.Errorf("cannot abandon %s: its release run succeeded (%s), so its asset is late, not missing; re-run without --abandon to wait for it", latestTag, run.GetHTMLURL())
 		}
 		if failed == "" {
@@ -963,7 +1004,7 @@ var gitRun = func(ctx context.Context, dir string, args ...string) (string, erro
 	return string(out), nil
 }
 
-func runReleaseGateExec(ctx context.Context, target *releaseTarget, options releaseOptions) (*releaseSourceReport, error) {
+func runReleaseGateExec(ctx context.Context, target *releaseTarget, options *releaseOptions) (*releaseSourceReport, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("resolve codefly executable: %w", err)
