@@ -17,6 +17,7 @@ import (
 	"github.com/Masterminds/semver"
 	"github.com/codefly-dev/cli/cmd/publish"
 	"github.com/codefly-dev/core/resources"
+	"github.com/google/go-github/v89/github"
 )
 
 // --- pure helpers --------------------------------------------------------
@@ -486,6 +487,126 @@ func TestRunAgentReleaseResumeVerifiesUnpublishedTag(t *testing.T) {
 	}
 	if refCreated {
 		t.Fatal("a new tag was created; the unpublished v0.1.4 must be verified, not superseded by v0.1.5")
+	}
+}
+
+func stubTagRuns(t *testing.T, runs ...*github.WorkflowRun) {
+	t.Helper()
+	restore := tagReleaseRuns
+	tagReleaseRuns = func(context.Context, string, string, string) ([]*github.WorkflowRun, error) { return runs, nil }
+	t.Cleanup(func() { tagReleaseRuns = restore })
+}
+
+func tagRun(tag, status, conclusion string) *github.WorkflowRun {
+	return &github.WorkflowRun{HeadBranch: github.Ptr(tag), Status: github.Ptr(status), Conclusion: github.Ptr(conclusion), HTMLURL: github.Ptr("https://github.com/x/y/actions/runs/7")}
+}
+
+// TestRunAgentReleaseAbandonCutsTheNextVersion: a tag whose release run failed
+// for good (the tagged commit is wrong) never publishes. Without --abandon the
+// command verifies it forever (TestRunAgentReleaseResumeVerifiesUnpublishedTag);
+// with it, and the failed run as evidence, the next version is released.
+func TestRunAgentReleaseAbandonCutsTheNextVersion(t *testing.T) {
+	shrinkPolls(t)
+	dir := t.TempDir()
+	initAgentRepo(t, dir, "0.1.4")
+	gitInRepo(t, dir, "tag", "v0.1.4")
+	gitInRepo(t, dir, "push", "origin", "v0.1.4")
+
+	var gateCalled bool
+	restore := runReleaseGate
+	runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) {
+		gateCalled = true
+		return nil, nil
+	}
+	t.Cleanup(func() { runReleaseGate = restore })
+	stubReleases(t, []releaseInfo{{version: "0.1.4", platforms: nil}})
+	stubTagRuns(t, tagRun("v0.1.4", "completed", "failure"))
+
+	prs := 0
+	server := fakeGitHub(t, fakeGitHubState{
+		prsCreated: &prs,
+		createPR:   `{"number":5,"state":"open","html_url":"https://github.com/x/y/pull/5","head":{"ref":"release/v0.1.5"}}`,
+		listByHead: map[string]string{
+			"release/v0.1.4": `[{"number":4,"state":"closed","merged_at":"2021-01-01T00:00:00Z","merge_commit_sha":"deadbeef","html_url":"https://github.com/x/y/pull/4"}]`,
+		},
+	})
+	useFakeGitHub(t, server)
+
+	if err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true, abandon: "v0.1.4"}); err != nil {
+		t.Fatalf("runAgentRelease = %v", err)
+	}
+	if !gateCalled || prs != 1 {
+		t.Fatalf("gate ran = %v, release PRs opened = %d; want the gate and one PR for v0.1.5", gateCalled, prs)
+	}
+}
+
+// TestRunAgentReleaseAbandonNeedsEvidence: --abandon is refused whenever the
+// tag could still publish, or is not the tag the operator thinks it is.
+func TestRunAgentReleaseAbandonNeedsEvidence(t *testing.T) {
+	cases := []struct {
+		name, abandon, want string
+		runs                []*github.WorkflowRun
+	}{
+		{"its run is still going", "v0.1.4", "still in_progress", []*github.WorkflowRun{tagRun("v0.1.4", "in_progress", "")}},
+		{"its run succeeded", "v0.1.4", "succeeded", []*github.WorkflowRun{tagRun("v0.1.4", "completed", "success")}},
+		{"one failed, one still going", "v0.1.4", "still queued", []*github.WorkflowRun{tagRun("v0.1.4", "completed", "failure"), tagRun("v0.1.4", "queued", "")}},
+		{"no run has ended", "v0.1.4", "no release run", nil},
+		{"another tag's failure is no evidence", "v0.1.4", "no release run", []*github.WorkflowRun{tagRun("v0.1.3", "completed", "failure")}},
+		{"not the latest tag", "v0.1.3", "the latest tag is v0.1.4", []*github.WorkflowRun{tagRun("v0.1.3", "completed", "failure")}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			shrinkPolls(t)
+			dir := t.TempDir()
+			initAgentRepo(t, dir, "0.1.4")
+			gitInRepo(t, dir, "tag", "v0.1.4")
+			gitInRepo(t, dir, "push", "origin", "v0.1.4")
+			restore := runReleaseGate
+			runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) {
+				t.Error("the gate ran: a refused abandon must not start a release")
+				return nil, nil
+			}
+			t.Cleanup(func() { runReleaseGate = restore })
+			stubReleases(t, []releaseInfo{{version: "0.1.4", platforms: nil}})
+			stubTagRuns(t, tc.runs...)
+			var refCreated bool
+			server := fakeGitHub(t, fakeGitHubState{
+				refCreated: &refCreated,
+				listByHead: map[string]string{
+					"release/v0.1.4": `[{"number":4,"state":"closed","merged_at":"2021-01-01T00:00:00Z","merge_commit_sha":"deadbeef","html_url":"https://github.com/x/y/pull/4"}]`,
+				},
+			})
+			useFakeGitHub(t, server)
+
+			err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true, abandon: tc.abandon})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want one containing %q", err, tc.want)
+			}
+			if refCreated {
+				t.Fatal("a tag was created by a refused abandon")
+			}
+		})
+	}
+}
+
+// TestRunAgentReleaseAbandonRefusesAPublishedTag: a release that shipped is
+// not abandoned, whatever its run says.
+func TestRunAgentReleaseAbandonRefusesAPublishedTag(t *testing.T) {
+	shrinkPolls(t)
+	dir := t.TempDir()
+	initAgentRepo(t, dir, "0.1.4")
+	gitInRepo(t, dir, "tag", "v0.1.4")
+	gitInRepo(t, dir, "push", "origin", "v0.1.4")
+	stubReleases(t, []releaseInfo{{version: "0.1.4", platforms: []string{ciPlatform}}})
+	stubTagRuns(t, tagRun("v0.1.4", "completed", "failure"))
+	server := fakeGitHub(t, fakeGitHubState{listByHead: map[string]string{
+		"release/v0.1.4": `[{"number":4,"state":"closed","merged_at":"2021-01-01T00:00:00Z","merge_commit_sha":"deadbeef","html_url":"https://github.com/x/y/pull/4"}]`,
+	}})
+	useFakeGitHub(t, server)
+
+	err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true, abandon: "v0.1.4"})
+	if err == nil || !strings.Contains(err.Error(), "shipped no asset") {
+		t.Fatalf("err = %v, want a refusal: the tag shipped its asset", err)
 	}
 }
 

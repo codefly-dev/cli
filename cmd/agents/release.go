@@ -62,13 +62,21 @@ report records the workflow, run ID and SHA. Otherwise source tests run locally.
 Pass --no-attestation to force local source tests. Build, audit and conformance
 still run. A changed checkout (including a core pin) requires local source tests.
 
+A tag whose own release run failed for a reason no re-run can fix (the tagged
+commit itself is wrong: a stale image lock, a manifest behind the tag) never
+publishes, and a tag cannot be moved. Pass --abandon <tag> to say so: the next
+version is cut instead of waiting on that tag again. It is refused unless the
+tag is the latest one, shipped no asset, and its release run has ended without
+success; a run still in progress may yet publish.
+
 Requires the gh CLI to be authenticated (or GITHUB_TOKEN / GH_TOKEN set).
 
 Examples:
   codefly agent release                     # patch bump, wait for merge, verify
   codefly agent release --pin latest        # pin core, then release
   codefly agent release --bump minor
-  codefly agent release --no-wait           # open the PR only`,
+  codefly agent release --no-wait           # open the PR only
+  codefly agent release --abandon v0.0.24   # its release run failed for good: cut the next version`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		ctx, done := common.NewContext()
@@ -83,6 +91,7 @@ Examples:
 		o.platform, _ = cmd.Flags().GetString("platform")
 		o.noWait, _ = cmd.Flags().GetBool("no-wait")
 		o.noAttestation, _ = cmd.Flags().GetBool("no-attestation")
+		o.abandon, _ = cmd.Flags().GetString("abandon")
 		return runAgentRelease(ctx, o)
 	},
 }
@@ -93,6 +102,7 @@ func init() {
 	ReleaseCmd.Flags().String("bump", "patch", "Version bump from the latest tag: patch | minor | major")
 	ReleaseCmd.Flags().String("platform", "", "Additional os_arch the release must ship (e.g. linux_arm64); linux_amd64 is always required")
 	ReleaseCmd.Flags().Bool("no-attestation", false, "Run local source tests even when the head SHA has successful CI attestation")
+	ReleaseCmd.Flags().String("abandon", "", "The latest tag (e.g. v0.0.24) whose release run failed for good: cut the next version instead of resuming it")
 	ReleaseCmd.Flags().Bool("no-wait", false, "Open the PR and stop; re-run after merge to tag and verify")
 }
 
@@ -103,6 +113,8 @@ type releaseOptions struct {
 	platform      string
 	noWait        bool
 	noAttestation bool
+	// abandon names the latest tag when its release can never publish.
+	abandon string
 }
 
 // Poll cadence for the two waits (merge, then asset publish). Package-level so
@@ -137,6 +149,7 @@ func runAgentRelease(ctx context.Context, o releaseOptions) error {
 		return err
 	}
 
+	abandoned := false
 	// Resume the most recent release when it was tagged through this flow but
 	// its asset has not published yet. Finishing that release (verify/wait)
 	// instead of cutting a newer tag on top of an unpublished one is what keeps
@@ -153,10 +166,27 @@ func runAgentRelease(ctx context.Context, o releaseOptions) error {
 		if pr != nil && prMerged(pr) {
 			published, perr := target.assetPublished(ctx, latest.String(), extraPlatform)
 			if perr != nil || !published {
-				cli.Info("resuming release %s: confirming its published asset", latestTag)
-				return target.verifyPublishedAsset(ctx, latest.String(), extraPlatform)
+				if o.abandon == "" {
+					cli.Info("resuming release %s: confirming its published asset", latestTag)
+					return target.verifyPublishedAsset(ctx, latest.String(), extraPlatform)
+				}
+				// The operator says this tag can never publish. Believe it only
+				// with the evidence: it is this tag, and its release run is over
+				// and did not succeed. Then the next version is cut below.
+				if perr != nil {
+					return fmt.Errorf("cannot abandon %s: could not read its release assets: %w", latestTag, perr)
+				}
+				run, aerr := target.abandonable(ctx, latestTag, o.abandon)
+				if aerr != nil {
+					return aerr
+				}
+				cli.Info("abandoning %s: its release run did not succeed (%s) and it shipped no asset; cutting the next version", latestTag, run)
+				abandoned = true
 			}
 		}
+	}
+	if o.abandon != "" && !abandoned {
+		return fmt.Errorf("cannot abandon %s: only the latest tag can be abandoned, and only when this command released it and it shipped no asset (the latest tag is %s)", o.abandon, describeLatest(latest))
 	}
 
 	// Resume a release whose PR is merged but whose tag was never cut, when
@@ -732,6 +762,69 @@ func (t *releaseTarget) verifyPublishedAsset(ctx context.Context, version, extra
 	}
 	return fmt.Errorf("release v%s did not publish required asset(s) [%s] (shipped: [%s]); the tag has no usable artifact",
 		version, strings.Join(missingPlatforms(required, shipped), " "), strings.Join(shipped, " "))
+}
+
+func describeLatest(latest *semver.Version) string {
+	if latest == nil {
+		return "none"
+	}
+	return "v" + latest.String()
+}
+
+// tagReleaseRuns lists the workflow runs a tag push started. A seam so tests
+// drive the abandon decision without GitHub Actions.
+var tagReleaseRuns = func(ctx context.Context, owner, repo, tag string) ([]*github.WorkflowRun, error) {
+	client, err := gh.NewClient()
+	if err != nil {
+		return nil, err
+	}
+	options := &github.ListWorkflowRunsOptions{Branch: tag, Event: "push", ListOptions: github.ListOptions{PerPage: 100}}
+	var runs []*github.WorkflowRun
+	for {
+		result, response, err := client.Actions.ListRepositoryWorkflowRuns(ctx, owner, repo, options)
+		if err != nil {
+			return nil, fmt.Errorf("list the workflow runs of %s: %w", tag, err)
+		}
+		runs = append(runs, result.WorkflowRuns...)
+		if response == nil || response.NextPage == 0 {
+			return runs, nil
+		}
+		options.Page = response.NextPage
+	}
+}
+
+// abandonable decides whether --abandon may skip the latest tag. The tag named
+// must be that tag, and the runs its push started must all be over with none
+// successful: a run in progress may still publish, a successful one means the
+// asset is only late, and no run at all means nothing has been tried yet.
+// Returns the failed run's URL, the evidence the release log records.
+func (t *releaseTarget) abandonable(ctx context.Context, latestTag, named string) (string, error) {
+	if "v"+strings.TrimPrefix(strings.TrimSpace(named), "v") != latestTag {
+		return "", fmt.Errorf("cannot abandon %s: the latest tag is %s, and only the latest tag can be abandoned", named, latestTag)
+	}
+	runs, err := tagReleaseRuns(ctx, t.owner, t.repo, latestTag)
+	if err != nil {
+		return "", fmt.Errorf("cannot abandon %s: %w", latestTag, err)
+	}
+	failed := ""
+	for _, run := range runs {
+		if run.GetHeadBranch() != latestTag {
+			continue
+		}
+		if run.GetStatus() != "completed" {
+			return "", fmt.Errorf("cannot abandon %s: its release run is still %s and may publish (%s); re-run without --abandon to wait for it", latestTag, run.GetStatus(), run.GetHTMLURL())
+		}
+		if run.GetConclusion() == "success" {
+			return "", fmt.Errorf("cannot abandon %s: its release run succeeded (%s), so its asset is late, not missing; re-run without --abandon to wait for it", latestTag, run.GetHTMLURL())
+		}
+		if failed == "" {
+			failed = run.GetHTMLURL()
+		}
+	}
+	if failed == "" {
+		return "", fmt.Errorf("cannot abandon %s: no release run of that tag has ended yet, so nothing shows it cannot publish", latestTag)
+	}
+	return failed, nil
 }
 
 // assetPublished is the single-shot form of the verify check: does the release

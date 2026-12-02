@@ -680,6 +680,13 @@ report records the workflow, run ID and SHA. Otherwise source tests run locally.
 Pass --no-attestation to force local source tests. Build, audit and conformance
 still run. A changed checkout (including a core pin) requires local source tests.
 
+A tag whose own release run failed for a reason no re-run can fix (the tagged
+commit itself is wrong: a stale image lock, a manifest behind the tag) never
+publishes, and a tag cannot be moved. Pass --abandon <tag> to say so: the next
+version is cut instead of waiting on that tag again. It is refused unless the
+tag is the latest one, shipped no asset, and its release run has ended without
+success; a run still in progress may yet publish.
+
 Requires the gh CLI to be authenticated (or GITHUB_TOKEN / GH_TOKEN set).
 
 Examples:
@@ -687,6 +694,7 @@ Examples:
   codefly agent release --pin latest        # pin core, then release
   codefly agent release --bump minor
   codefly agent release --no-wait           # open the PR only
+  codefly agent release --abandon v0.0.24   # its release run failed for good: cut the next version
 ```
 
 ```
@@ -696,6 +704,7 @@ codefly agent release [flags]
 Flags:
 
 ```
+      --abandon string                The latest tag (e.g. v0.0.24) whose release run failed for good: cut the next version instead of resuming it
       --bump string                   Version bump from the latest tag: patch | minor | major (default "patch")
       --dir string                    Agent source directory (default: current directory)
       --no-attestation[=true|false]   Run local source tests even when the head SHA has successful CI attestation

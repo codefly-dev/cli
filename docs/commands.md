@@ -4058,6 +4058,22 @@ codefly agent release --no-wait                # gate and open the version PR
 codefly agent release --no-attestation        # force local source tests
 ```
 
+A tag whose own release run failed for a reason no re-run can fix never
+publishes, and a tag cannot be moved: the tagged commit itself is wrong (a
+stale image lock, a manifest behind the tag). The command would otherwise wait
+on that tag at every run. `--abandon <tag>` says it is lost and cuts the next
+version instead:
+
+```bash
+codefly agent release --abandon v0.0.24        # v0.0.24 can never publish: release v0.0.25
+```
+
+It is refused unless the tag is the latest one, this command released it, it
+shipped no asset, and every run its push started has ended without a success.
+A run still in progress, or one that succeeded, means the asset may only be
+late: run again without `--abandon` to wait for it. The abandoned tag stays as
+it is; the release log names the failed run.
+
 The command prints the chosen source path and the location of
 `release-report.json` in a temporary directory outside the checkout, retained
 with `report.json` and CI artifacts even if CI fails. The release report
