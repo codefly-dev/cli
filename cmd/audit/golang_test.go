@@ -20,7 +20,15 @@ func TestGoCommandReturnsErrors(t *testing.T) {
 func TestRunGoAuditUsesManagedGovulncheck(t *testing.T) {
 	bin := t.TempDir()
 	goPath := filepath.Join(bin, "go")
-	if err := os.WriteFile(goPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	// A clean govulncheck scan is not an empty one: every stream opens with the
+	// configuration message, and Core refuses a scan that printed nothing.
+	script := `#!/bin/sh
+case "$*" in
+*govulncheck*) echo '{"config":{"protocol_version":"v1.0.0","scanner_name":"govulncheck","scanner_version":"v1.6.0"}}' ;;
+esac
+exit 0
+`
+	if err := os.WriteFile(goPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
