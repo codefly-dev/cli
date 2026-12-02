@@ -17,6 +17,7 @@ import (
 	"github.com/Masterminds/semver"
 	"github.com/codefly-dev/cli/cmd/publish"
 	"github.com/codefly-dev/core/resources"
+	"github.com/google/go-github/v89/github"
 )
 
 // --- pure helpers --------------------------------------------------------
@@ -56,11 +57,11 @@ func TestMissingPlatforms(t *testing.T) {
 }
 
 func TestReleasePRBodyIncludesPin(t *testing.T) {
-	with := releasePRBody(releaseOptions{pin: "v0.3.11"}, "0.1.0", "v0.1.1", nil)
+	with := releasePRBody(&releaseOptions{pin: "v0.3.11"}, "0.1.0", "v0.1.1", nil)
 	if !strings.Contains(with, "v0.3.11") {
 		t.Fatalf("body = %q, want it to mention the pin", with)
 	}
-	without := releasePRBody(releaseOptions{}, "0.1.0", "v0.1.1", nil)
+	without := releasePRBody(&releaseOptions{}, "0.1.0", "v0.1.1", nil)
 	if strings.Contains(without, "pinned") {
 		t.Fatalf("body = %q, want no pin line when --pin is unset", without)
 	}
@@ -186,7 +187,7 @@ func TestRunAgentReleaseHappyPath(t *testing.T) {
 
 	var gateCalledWith string
 	restore := runReleaseGate
-	runReleaseGate = func(_ context.Context, target *releaseTarget, options releaseOptions) (*releaseSourceReport, error) {
+	runReleaseGate = func(_ context.Context, target *releaseTarget, options *releaseOptions) (*releaseSourceReport, error) {
 		if !options.noAttestation {
 			t.Fatal("--no-attestation was not forwarded to the release gate")
 		}
@@ -202,7 +203,7 @@ func TestRunAgentReleaseHappyPath(t *testing.T) {
 	server := fakeGitHub(t, fakeGitHubState{mergeSHA: mergeSHA, capturedRefSHA: &tagRefSHA})
 	useFakeGitHub(t, server)
 
-	err := runAgentRelease(context.Background(), releaseOptions{dir: dir, pin: "v0.3.11", bump: "patch", noAttestation: true})
+	err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, pin: "v0.3.11", bump: "patch", noAttestation: true})
 	if err != nil {
 		t.Fatalf("runAgentRelease: %v", err)
 	}
@@ -230,14 +231,14 @@ func TestRunAgentReleaseNoWaitStopsAfterPR(t *testing.T) {
 	initAgentRepo(t, dir, "0.1.0")
 
 	restore := runReleaseGate
-	runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) { return nil, nil }
+	runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) { return nil, nil }
 	t.Cleanup(func() { runReleaseGate = restore })
 
 	var refCreated bool
 	server := fakeGitHub(t, fakeGitHubState{mergeSHA: "deadbeef", refCreated: &refCreated})
 	useFakeGitHub(t, server)
 
-	if err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true}); err != nil {
+	if err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch", noWait: true}); err != nil {
 		t.Fatalf("runAgentRelease --no-wait: %v", err)
 	}
 	if refCreated {
@@ -256,7 +257,7 @@ func TestRunAgentReleaseResumesMergedPRViaList(t *testing.T) {
 
 	var gateCalled bool
 	restore := runReleaseGate
-	runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) {
+	runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) {
 		gateCalled = true
 		return nil, nil
 	}
@@ -277,7 +278,7 @@ func TestRunAgentReleaseResumesMergedPRViaList(t *testing.T) {
 	})
 	useFakeGitHub(t, server)
 
-	if err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch"}); err != nil {
+	if err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch"}); err != nil {
 		t.Fatalf("runAgentRelease resume = %v, want it to tag the already-merged PR", err)
 	}
 	if gateCalled {
@@ -301,7 +302,7 @@ func TestRunAgentReleaseTagsMergedReleaseAfterPull(t *testing.T) {
 
 	var gateCalled bool
 	restore := runReleaseGate
-	runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) {
+	runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) {
 		gateCalled = true
 		return nil, nil
 	}
@@ -321,7 +322,7 @@ func TestRunAgentReleaseTagsMergedReleaseAfterPull(t *testing.T) {
 	})
 	useFakeGitHub(t, server)
 
-	if err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch"}); err != nil {
+	if err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch"}); err != nil {
 		t.Fatalf("runAgentRelease = %v, want it to tag the merged v0.1.1", err)
 	}
 	if gateCalled {
@@ -340,7 +341,7 @@ const closedUnmergedList = `[{"number":230,"state":"closed","merged_at":null,"ht
 
 func noGate(t *testing.T) {
 	restore := runReleaseGate
-	runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) { return nil, nil }
+	runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) { return nil, nil }
 	t.Cleanup(func() { runReleaseGate = restore })
 }
 
@@ -360,7 +361,7 @@ func TestRunAgentReleaseClosedUnmergedBranchGoneOpensNewPR(t *testing.T) {
 	})
 	useFakeGitHub(t, server)
 
-	if err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true}); err != nil {
+	if err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch", noWait: true}); err != nil {
 		t.Fatalf("runAgentRelease = %v, want a fresh PR for v0.1.1 when the closed PR's branch is gone", err)
 	}
 	// Returning without an error is not opening a pull request.
@@ -383,7 +384,7 @@ func TestRunAgentReleaseClosedUnmergedBranchPresentRefuses(t *testing.T) {
 	})
 	useFakeGitHub(t, server)
 
-	err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true})
+	err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch", noWait: true})
 	if err == nil {
 		t.Fatal("runAgentRelease = nil, want a refusal while the branch exists")
 	}
@@ -408,7 +409,7 @@ func TestRunAgentReleaseOpenPRIsResumed(t *testing.T) {
 	})
 	useFakeGitHub(t, server)
 
-	if err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true}); err != nil {
+	if err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch", noWait: true}); err != nil {
 		t.Fatalf("runAgentRelease = %v, want the open PR resumed", err)
 	}
 	if refCreated {
@@ -430,7 +431,7 @@ func TestRunAgentReleaseBumpsFromManifestWithoutMergedRelease(t *testing.T) {
 
 	var gateCalled bool
 	restore := runReleaseGate
-	runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) {
+	runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) {
 		gateCalled = true
 		return nil, nil
 	}
@@ -439,7 +440,7 @@ func TestRunAgentReleaseBumpsFromManifestWithoutMergedRelease(t *testing.T) {
 	server := fakeGitHub(t, fakeGitHubState{})
 	useFakeGitHub(t, server)
 
-	if err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true}); err != nil {
+	if err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch", noWait: true}); err != nil {
 		t.Fatalf("runAgentRelease = %v", err)
 	}
 	if !gateCalled {
@@ -459,7 +460,7 @@ func TestRunAgentReleaseResumeVerifiesUnpublishedTag(t *testing.T) {
 
 	var gateCalled bool
 	restore := runReleaseGate
-	runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) {
+	runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) {
 		gateCalled = true
 		return nil, nil
 	}
@@ -477,7 +478,7 @@ func TestRunAgentReleaseResumeVerifiesUnpublishedTag(t *testing.T) {
 	})
 	useFakeGitHub(t, server)
 
-	err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch"})
+	err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch"})
 	if err == nil || !strings.Contains(err.Error(), "0.1.4") {
 		t.Fatalf("err = %v, want a verify failure naming the unpublished tag v0.1.4", err)
 	}
@@ -486,6 +487,165 @@ func TestRunAgentReleaseResumeVerifiesUnpublishedTag(t *testing.T) {
 	}
 	if refCreated {
 		t.Fatal("a new tag was created; the unpublished v0.1.4 must be verified, not superseded by v0.1.5")
+	}
+}
+
+func stubTagRuns(t *testing.T, runs ...*github.WorkflowRun) {
+	t.Helper()
+	restore := tagReleaseRuns
+	tagReleaseRuns = func(context.Context, string, string, string) ([]*github.WorkflowRun, error) { return runs, nil }
+	t.Cleanup(func() { tagReleaseRuns = restore })
+}
+
+func tagRun(tag, status, conclusion string) *github.WorkflowRun {
+	return &github.WorkflowRun{HeadBranch: github.Ptr(tag), Status: github.Ptr(status), Conclusion: github.Ptr(conclusion), HTMLURL: github.Ptr("https://github.com/x/y/actions/runs/7")}
+}
+
+// TestRunAgentReleaseAbandonCutsTheNextVersion: a tag whose release run failed
+// for good (the tagged commit is wrong) never publishes. Without --abandon the
+// command verifies it forever (TestRunAgentReleaseResumeVerifiesUnpublishedTag);
+// with it, and the failed run as evidence, the next version is released.
+func TestRunAgentReleaseAbandonCutsTheNextVersion(t *testing.T) {
+	shrinkPolls(t)
+	dir := t.TempDir()
+	initAgentRepo(t, dir, "0.1.4")
+	gitInRepo(t, dir, "tag", "v0.1.4")
+	gitInRepo(t, dir, "push", "origin", "v0.1.4")
+
+	var gateCalled bool
+	restore := runReleaseGate
+	runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) {
+		gateCalled = true
+		return nil, nil
+	}
+	t.Cleanup(func() { runReleaseGate = restore })
+	stubReleases(t, []releaseInfo{{version: "0.1.4", platforms: nil}})
+	stubTagRuns(t, tagRun("v0.1.4", "completed", "failure"))
+
+	prs := 0
+	server := fakeGitHub(t, fakeGitHubState{
+		prsCreated: &prs,
+		createPR:   `{"number":5,"state":"open","html_url":"https://github.com/x/y/pull/5","head":{"ref":"release/v0.1.5"}}`,
+		listByHead: map[string]string{
+			"release/v0.1.4": `[{"number":4,"state":"closed","merged_at":"2021-01-01T00:00:00Z","merge_commit_sha":"deadbeef","html_url":"https://github.com/x/y/pull/4"}]`,
+		},
+	})
+	useFakeGitHub(t, server)
+
+	if err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch", noWait: true, abandon: "v0.1.4"}); err != nil {
+		t.Fatalf("runAgentRelease = %v", err)
+	}
+	if !gateCalled || prs != 1 {
+		t.Fatalf("gate ran = %v, release PRs opened = %d; want the gate and one PR for v0.1.5", gateCalled, prs)
+	}
+}
+
+// TestRunAgentReleaseTagsTheVersionCutPastAnAbandonedTag: once the next
+// version's own release PR is merged, the decision to move past the dead tag
+// is on the default branch. The re-run that tags it needs no --abandon, and
+// does not wait on the abandoned tag again.
+func TestRunAgentReleaseTagsTheVersionCutPastAnAbandonedTag(t *testing.T) {
+	shrinkPolls(t)
+	dir := t.TempDir()
+	// The checkout after pulling the merged v0.1.5 release commit.
+	initAgentRepo(t, dir, "0.1.5")
+	gitInRepo(t, dir, "tag", "v0.1.4")
+	gitInRepo(t, dir, "push", "origin", "v0.1.4")
+	restore := runReleaseGate
+	runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) {
+		t.Error("the gate ran: v0.1.5 was already gated and merged")
+		return nil, nil
+	}
+	t.Cleanup(func() { runReleaseGate = restore })
+	stubReleases(t, []releaseInfo{{version: "0.1.4", platforms: nil}, {version: "0.1.5", platforms: []string{ciPlatform}}})
+
+	const mergeSHA = "abc123abc123abc123abc123abc123abc123abcd"
+	var tagRef, tagRefSHA string
+	server := fakeGitHub(t, fakeGitHubState{
+		capturedRef:    &tagRef,
+		capturedRefSHA: &tagRefSHA,
+		listByHead: map[string]string{
+			"release/v0.1.4": `[{"number":4,"state":"closed","merged_at":"2021-01-01T00:00:00Z","merge_commit_sha":"deadbeef","html_url":"https://github.com/x/y/pull/4"}]`,
+			"release/v0.1.5": fmt.Sprintf(`[{"number":5,"state":"closed","merged_at":"2021-05-05T00:00:00Z","merge_commit_sha":%q,"html_url":"https://github.com/x/y/pull/5"}]`, mergeSHA),
+		},
+	})
+	useFakeGitHub(t, server)
+
+	if err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch"}); err != nil {
+		t.Fatalf("runAgentRelease = %v, want v0.1.5 tagged", err)
+	}
+	if tagRef != "refs/tags/v0.1.5" || tagRefSHA != mergeSHA {
+		t.Fatalf("tagged %q at %q, want refs/tags/v0.1.5 at the merge commit %q", tagRef, tagRefSHA, mergeSHA)
+	}
+}
+
+// TestRunAgentReleaseAbandonNeedsEvidence: --abandon is refused whenever the
+// tag could still publish, or is not the tag the operator thinks it is.
+func TestRunAgentReleaseAbandonNeedsEvidence(t *testing.T) {
+	cases := []struct {
+		name, abandon, want string
+		runs                []*github.WorkflowRun
+	}{
+		{"its run is still going", "v0.1.4", "still in_progress", []*github.WorkflowRun{tagRun("v0.1.4", "in_progress", "")}},
+		{"its run succeeded", "v0.1.4", "succeeded", []*github.WorkflowRun{tagRun("v0.1.4", "completed", "success")}},
+		{"one failed, one still going", "v0.1.4", "still queued", []*github.WorkflowRun{tagRun("v0.1.4", "completed", "failure"), tagRun("v0.1.4", "queued", "")}},
+		{"no run has ended", "v0.1.4", "no release run", nil},
+		{"another tag's failure is no evidence", "v0.1.4", "no release run", []*github.WorkflowRun{tagRun("v0.1.3", "completed", "failure")}},
+		{"not the latest tag", "v0.1.3", "the latest tag is v0.1.4", []*github.WorkflowRun{tagRun("v0.1.3", "completed", "failure")}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			shrinkPolls(t)
+			dir := t.TempDir()
+			initAgentRepo(t, dir, "0.1.4")
+			gitInRepo(t, dir, "tag", "v0.1.4")
+			gitInRepo(t, dir, "push", "origin", "v0.1.4")
+			restore := runReleaseGate
+			runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) {
+				t.Error("the gate ran: a refused abandon must not start a release")
+				return nil, nil
+			}
+			t.Cleanup(func() { runReleaseGate = restore })
+			stubReleases(t, []releaseInfo{{version: "0.1.4", platforms: nil}})
+			stubTagRuns(t, tc.runs...)
+			var refCreated bool
+			server := fakeGitHub(t, fakeGitHubState{
+				refCreated: &refCreated,
+				listByHead: map[string]string{
+					"release/v0.1.4": `[{"number":4,"state":"closed","merged_at":"2021-01-01T00:00:00Z","merge_commit_sha":"deadbeef","html_url":"https://github.com/x/y/pull/4"}]`,
+				},
+			})
+			useFakeGitHub(t, server)
+
+			err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch", noWait: true, abandon: tc.abandon})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want one containing %q", err, tc.want)
+			}
+			if refCreated {
+				t.Fatal("a tag was created by a refused abandon")
+			}
+		})
+	}
+}
+
+// TestRunAgentReleaseAbandonRefusesAPublishedTag: a release that shipped is
+// not abandoned, whatever its run says.
+func TestRunAgentReleaseAbandonRefusesAPublishedTag(t *testing.T) {
+	shrinkPolls(t)
+	dir := t.TempDir()
+	initAgentRepo(t, dir, "0.1.4")
+	gitInRepo(t, dir, "tag", "v0.1.4")
+	gitInRepo(t, dir, "push", "origin", "v0.1.4")
+	stubReleases(t, []releaseInfo{{version: "0.1.4", platforms: []string{ciPlatform}}})
+	stubTagRuns(t, tagRun("v0.1.4", "completed", "failure"))
+	server := fakeGitHub(t, fakeGitHubState{listByHead: map[string]string{
+		"release/v0.1.4": `[{"number":4,"state":"closed","merged_at":"2021-01-01T00:00:00Z","merge_commit_sha":"deadbeef","html_url":"https://github.com/x/y/pull/4"}]`,
+	}})
+	useFakeGitHub(t, server)
+
+	err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch", noWait: true, abandon: "v0.1.4"})
+	if err == nil || !strings.Contains(err.Error(), "shipped no asset") {
+		t.Fatalf("err = %v, want a refusal: the tag shipped its asset", err)
 	}
 }
 
@@ -501,7 +661,7 @@ func TestRunAgentReleaseProceedsWhenLatestPublished(t *testing.T) {
 
 	var gateCalled bool
 	restore := runReleaseGate
-	runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) {
+	runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) {
 		gateCalled = true
 		return nil, nil
 	}
@@ -524,7 +684,7 @@ func TestRunAgentReleaseProceedsWhenLatestPublished(t *testing.T) {
 	})
 	useFakeGitHub(t, server)
 
-	if err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch"}); err != nil {
+	if err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch"}); err != nil {
 		t.Fatalf("runAgentRelease = %v, want it to cut v0.1.5 once v0.1.4 is published", err)
 	}
 	if !gateCalled {
@@ -544,13 +704,13 @@ func TestOpenReleasePRDeletesRemoteBranchOnPRCreateFailure(t *testing.T) {
 	origin := initAgentRepo(t, dir, "0.1.0")
 
 	restore := runReleaseGate
-	runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) { return nil, nil }
+	runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) { return nil, nil }
 	t.Cleanup(func() { runReleaseGate = restore })
 
 	server := fakeGitHub(t, fakeGitHubState{createPRStatus: http.StatusInternalServerError})
 	useFakeGitHub(t, server)
 
-	err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch"})
+	err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch"})
 	if err == nil {
 		t.Fatal("runAgentRelease = nil, want the PR-create failure surfaced")
 	}
@@ -870,7 +1030,7 @@ func TestRunAgentReleaseTagsMergedBumpOpenedElsewhere(t *testing.T) {
 	var tagRefSHA, tagRef string
 	useFakeGitHub(t, fakeGitHub(t, fakeGitHubState{capturedRefSHA: &tagRefSHA, capturedRef: &tagRef}))
 
-	if err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch"}); err != nil {
+	if err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch"}); err != nil {
 		t.Fatalf("runAgentRelease = %v, want the merged v0.1.1 tagged", err)
 	}
 	if tagRef != "refs/tags/v0.1.1" || tagRefSHA != bumpSHA {
@@ -888,7 +1048,7 @@ func TestRunAgentReleaseManifestAtTagBumpsNormally(t *testing.T) {
 	gitInRepo(t, dir, "push", "origin", "v0.1.0")
 	var gateCalled bool
 	restore := runReleaseGate
-	runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) {
+	runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) {
 		gateCalled = true
 		return nil, nil
 	}
@@ -906,7 +1066,7 @@ func TestRunAgentReleaseManifestAtTagBumpsNormally(t *testing.T) {
 	var refCreated bool
 	useFakeGitHub(t, fakeGitHub(t, fakeGitHubState{refCreated: &refCreated}))
 
-	if err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true}); err != nil {
+	if err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch", noWait: true}); err != nil {
 		t.Fatalf("runAgentRelease = %v", err)
 	}
 	if !gateCalled || refCreated {
@@ -929,7 +1089,7 @@ func TestRunAgentReleaseMergedBumpRefusesWhenUnresumable(t *testing.T) {
 			dir, _ := mergedBumpRepo(t, "v0.1.0", tc.pushed)
 			var gateCalled, refCreated bool
 			restore := runReleaseGate
-			runReleaseGate = func(context.Context, *releaseTarget, releaseOptions) (*releaseSourceReport, error) {
+			runReleaseGate = func(context.Context, *releaseTarget, *releaseOptions) (*releaseSourceReport, error) {
 				gateCalled = true
 				return nil, nil
 			}
@@ -937,7 +1097,7 @@ func TestRunAgentReleaseMergedBumpRefusesWhenUnresumable(t *testing.T) {
 			attest(t, tc.attested)
 			useFakeGitHub(t, fakeGitHub(t, fakeGitHubState{refCreated: &refCreated}))
 
-			err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true})
+			err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch", noWait: true})
 			if err == nil || !strings.Contains(err.Error(), "0.1.1") || !strings.Contains(err.Error(), "v0.1.0") || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want a refusal naming 0.1.1, v0.1.0 and %q", err, tc.want)
 			}
@@ -964,7 +1124,7 @@ func tagMerged(t *testing.T, dir string) (tagged string, err error) {
 	stubReleases(t, []releaseInfo{{version: "0.1.1", platforms: []string{ciPlatform}}})
 	var sha string
 	useFakeGitHub(t, fakeGitHub(t, fakeGitHubState{capturedRefSHA: &sha}))
-	err = runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch"})
+	err = runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch"})
 	return sha, err
 }
 
@@ -1015,7 +1175,7 @@ func TestRunAgentReleaseMergedBumpRefusesStaleCheckout(t *testing.T) {
 	noGate(t)
 	attest(t, true)
 	useFakeGitHub(t, fakeGitHub(t, fakeGitHubState{refCreated: &refCreated}))
-	err := runAgentRelease(context.Background(), releaseOptions{dir: dir, bump: "patch", noWait: true})
+	err := runAgentRelease(context.Background(), &releaseOptions{dir: dir, bump: "patch", noWait: true})
 	if err == nil || !strings.Contains(err.Error(), "origin has 0.1.2, local has 0.1.1") || refCreated {
 		t.Fatalf("err %v refCreated %v; want a stale-checkout refusal and no tag", err, refCreated)
 	}
