@@ -327,7 +327,6 @@ installations:
   # refusal.
   - organization: acme
     target: %s
-    role: user
     owner: alice
     members: {admin: [dana], user: [carol]}
 `, titleFromName(name), name, name, name, name, name)
