@@ -39,7 +39,15 @@ const (
 	managedInstanceKey   = "instance"
 	managedOwnerKey      = "owner-principal"
 	managedRuntimeKey    = "runtime-principals"
+	managedReadOnlyKey   = "read-only-principals"
 	managedAuthModeValue = "external-identity"
+	// managedScopedLoginMode is the login mode the agent reads as "some of
+	// the runtime principals are read-only" (codefly-dev/service-postgres#231):
+	// it puts the read-only principals in the store's reader group, a member
+	// of exactly its runtime-read-only-roles, and the rest in the writer group.
+	// An agent older than that refuses the mode, so a reader is never silently
+	// granted write.
+	managedScopedLoginMode = "external-identity-scoped"
 )
 
 // managedCarriedKeys maps each carried key of a managed-services entry to the
@@ -94,6 +102,12 @@ func deploysAStoreServer(agent *resources.Agent) bool {
 // A managed service with no identity is refused by name: a Job with no identity
 // cannot log in, and the refusal belongs here, where the environment is, not in
 // the Job's logs.
+//
+// An external-identity entry may also name read-only-principals: logins that
+// reach the store and may only read it. The agent is then asked for the
+// external-identity-scoped login mode, handed them as read-only-principals,
+// and finds them among the runtime-principals, as it requires of every reader.
+// An entry without the key is declared exactly as it was before the key existed.
 func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev1.Configuration, identity *resources.ServiceIdentity, agent *resources.Agent, world *World) (*basev1.Configuration, error) {
 	if world == nil || world.Env == nil || identity == nil {
 		return configuration, nil
@@ -120,6 +134,10 @@ func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev
 		return result, nil
 	}
 	information := &basev1.ConfigurationInformation{Name: ManagedServiceInformation}
+	readers, err := readOnlyPrincipals(env.Name, unique, &managed)
+	if err != nil {
+		return nil, err
+	}
 	carried := make([]string, 0, len(managedCarriedKeys))
 	for key := range managedCarriedKeys {
 		carried = append(carried, key)
@@ -136,7 +154,13 @@ func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev
 			return nil, fmt.Errorf("environment %q managed service %s: %s is not a string: %w", env.Name, unique, key, err)
 		}
 		values[managedCarriedKeys[key]] = text
+		if managedCarriedKeys[key] == managedLoginModeKey && len(readers) > 0 {
+			text = managedScopedLoginMode
+		}
 		information.ConfigurationValues = append(information.ConfigurationValues, &basev1.ConfigurationValue{Key: managedCarriedKeys[key], Value: text})
+	}
+	if len(readers) > 0 && values[managedLoginModeKey] != managedAuthModeValue {
+		return nil, fmt.Errorf("environment %q managed service %s names %s but its auth-mode is %q: read-only principals are logins the cloud issues, so they need auth-mode %s", env.Name, unique, managedReadOnlyKey, values[managedLoginModeKey], managedAuthModeValue)
 	}
 	if values[managedLoginModeKey] == managedAuthModeValue {
 		owner := env.WorkloadIdentityFor(identity.Module, identity.Name)
@@ -147,13 +171,56 @@ func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev
 		if err != nil {
 			return nil, err
 		}
+		if slices.Contains(readers, owner.Principal) {
+			return nil, fmt.Errorf("environment %q managed service %s names its own service-identity %s among its %s: the migration owner owns the schema and cannot be a read-only login", env.Name, unique, owner.Principal, managedReadOnlyKey)
+		}
+		// The agent requires every reader to be a runtime principal.
+		for _, reader := range readers {
+			if !slices.Contains(principals, reader) {
+				principals = append(principals, reader)
+			}
+		}
+		sort.Strings(principals)
 		information.ConfigurationValues = append(information.ConfigurationValues,
 			&basev1.ConfigurationValue{Key: managedOwnerKey, Value: owner.Principal},
 			&basev1.ConfigurationValue{Key: managedRuntimeKey, Value: strings.Join(principals, ",")},
 		)
+		if len(readers) > 0 {
+			information.ConfigurationValues = append(information.ConfigurationValues,
+				&basev1.ConfigurationValue{Key: managedReadOnlyKey, Value: strings.Join(readers, ",")})
+		}
 	}
 	result.Infos = append(result.Infos, information)
 	return result, nil
+}
+
+// readOnlyPrincipals reads the entry's read-only-principals: absent, nil; present,
+// a non-empty list of distinct principals, sorted. A principal is handed to the
+// agent comma-joined, so one holding a comma, or blank, is refused by name.
+func readOnlyPrincipals(env, unique string, managed *environments.EnvironmentManagedService) ([]string, error) {
+	value, present := managed.Carried[environments.ManagedReadOnlyPrincipalsKey]
+	if !present {
+		return nil, nil
+	}
+	var readers []string
+	if err := value.Decode(&readers); err != nil {
+		return nil, fmt.Errorf("environment %q managed service %s: %s is not a list of principals: %w", env, unique, managedReadOnlyKey, err)
+	}
+	if len(readers) == 0 {
+		return nil, fmt.Errorf("environment %q managed service %s: %s is empty: name at least one principal, or leave the key out", env, unique, managedReadOnlyKey)
+	}
+	for i, reader := range readers {
+		reader = strings.TrimSpace(reader)
+		if reader == "" || strings.Contains(reader, ",") {
+			return nil, fmt.Errorf("environment %q managed service %s: %s names %q, which is not a principal", env, unique, managedReadOnlyKey, readers[i])
+		}
+		if slices.Contains(readers[:i], reader) {
+			return nil, fmt.Errorf("environment %q managed service %s: %s names %s twice", env, unique, managedReadOnlyKey, reader)
+		}
+		readers[i] = reader
+	}
+	sort.Strings(readers)
+	return readers, nil
 }
 
 // runtimePrincipals are the identities the services depending on a managed

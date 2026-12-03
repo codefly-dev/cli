@@ -148,3 +148,34 @@ func TestCarriedKeysMarshalAsPlainJSON(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"auth-mode":"external-identity","instance-connection-name":"project-1:us-east1:store"}`, string(data))
 }
+
+// A managed-services entry may name the store's read-only login principals,
+// in the workspace document and in a producer's coordinate contract alike; the
+// list is held verbatim, and a misspelling of the key is still refused.
+func TestManagedServiceCarriesReadOnlyPrincipals(t *testing.T) {
+	const readers = "        read-only-principals:\n          - reader@project-1.iam.gserviceaccount.com\n"
+	document := strings.Replace(carriedWorkspace, "        instance-connection-name: project-1:us-east1:store\n", "        instance-connection-name: project-1:us-east1:store\n"+readers, 1)
+	require.NotEqual(t, carriedWorkspace, document)
+	staging, err := environments.Select(loadCarriedWorkspace(t, document), "staging")
+	require.NoError(t, err)
+	var principals []string
+	declared := staging.ManagedServices["store"].Carried[environments.ManagedReadOnlyPrincipalsKey]
+	require.NoError(t, declared.Decode(&principals))
+	require.Equal(t, []string{"reader@project-1.iam.gserviceaccount.com"}, principals)
+	data, err := json.Marshal(staging.ManagedServices["store"].Carried)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"auth-mode":"external-identity","instance-connection-name":"project-1:us-east1:store","read-only-principals":["reader@project-1.iam.gserviceaccount.com"]}`, string(data))
+
+	typo := strings.Replace(document, "read-only-principals:", "read-only-principal:", 1)
+	_, err = environments.FromWorkspace(loadCarriedWorkspace(t, typo))
+	require.ErrorContains(t, err, `field "read-only-principal" not found in managed service "store"`)
+
+	contract, err := environments.ParseCoordinateContract([]byte(`{"schema":"codefly/coordinate/v1","environment":{"name":"staging","namespace":"product","managed-services":{"store":{"kind":"postgres","external-name":"127.0.0.1","port":5432,"auth-mode":"external-identity","read-only-principals":["reader@project-1.iam.gserviceaccount.com"]}}}}`))
+	require.NoError(t, err)
+	declared = contract.Environment.ManagedServices["store"].Carried[environments.ManagedReadOnlyPrincipalsKey]
+	principals = nil
+	require.NoError(t, declared.Decode(&principals))
+	require.Equal(t, []string{"reader@project-1.iam.gserviceaccount.com"}, principals)
+	_, err = environments.ParseCoordinateContract([]byte(`{"schema":"codefly/coordinate/v1","environment":{"name":"staging","namespace":"product","managed-services":{"store":{"kind":"postgres","external-name":"127.0.0.1","port":5432,"read_only_principals":["reader@project-1.iam.gserviceaccount.com"]}}}}`))
+	require.ErrorContains(t, err, `field "read_only_principals" not found in managed service "store"`)
+}
