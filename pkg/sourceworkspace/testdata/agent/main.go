@@ -71,7 +71,11 @@ func writeMarker(path, value string) error {
 
 func main() {
 	if usage := os.Getenv("TEST_SOURCE_USAGE"); usage != "" {
-		agents.Serve(agents.PluginRegistration{Agent: &usageAgent{usage: usage}, Code: &usageCode{}})
+		registration := agents.PluginRegistration{Agent: &usageAgent{usage: usage}}
+		if os.Getenv("TEST_SOURCE_USAGE_CODE") != "absent" {
+			registration.Code = &usageCode{}
+		}
+		agents.Serve(registration)
 		return
 	}
 	if marker := os.Getenv("TEST_SOURCE_STARTED"); marker != "" {
