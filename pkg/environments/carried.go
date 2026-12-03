@@ -16,7 +16,8 @@ import (
 // interprets, never validates the value of, and never projects into a
 // workload's environment (Runtime projects none of them). A managed service's
 // own agent is handed its entry's `auth-mode` and `instance-connection-name`
-// on Deploy, verbatim in value, as the `managed-service` declaration
+// on Deploy, verbatim in value, and its `read-only-principals` (which also
+// select the agent's scoped login mode), as the `managed-service` declaration
 // (orchestration.withEnvironmentServiceDeclaration). It is the inline seam
 // core's resources.Environment.Extensions already is, held to a closed list of
 // names.
@@ -47,7 +48,14 @@ var CarriedEnvironmentKeys = []string{"key-service"}
 //     caller's egress policy selects on.
 //   - instance-connection-name: the `project:region:instance` coordinate a
 //     Cloud SQL instance is addressed by, which is not a DNS name.
-var CarriedManagedServiceKeys = []string{"auth-mode", "egress-namespace", "instance-connection-name"}
+//   - read-only-principals: with auth-mode external-identity, a list of the
+//     login principals that reach the store and may only read it; the store's
+//     agent makes them members of its runtime-read-only-roles.
+var CarriedManagedServiceKeys = []string{"auth-mode", "egress-namespace", "instance-connection-name", ManagedReadOnlyPrincipalsKey}
+
+// ManagedReadOnlyPrincipalsKey is the carried managed-services key naming the
+// store's read-only login principals.
+const ManagedReadOnlyPrincipalsKey = "read-only-principals"
 
 // MarshalJSON writes each carried value as the plain JSON value it spells
 // (`"key-service": "kms"`), never the YAML node that holds it, so a JSON

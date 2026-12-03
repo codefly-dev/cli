@@ -228,6 +228,7 @@ none of them.
 | `managed-services.<svc>` | `auth-mode` | `password` (a connection secret through `secret-references`) or `external-identity` (the workload authenticates as its own identity). |
 | `managed-services.<svc>` | `egress-namespace` | For an in-cluster managed dependency, the namespace the caller's egress policy selects on. |
 | `managed-services.<svc>` | `instance-connection-name` | The `project:region:instance` coordinate a Cloud SQL instance is addressed by, which is not a DNS name. |
+| `managed-services.<svc>` | `read-only-principals` | With `auth-mode: external-identity`: a list of login principals that reach the store and may only read it. The store's agent makes them members of its `runtime-read-only-roles`. |
 
 ```yaml
 environments:
@@ -254,10 +255,11 @@ projected into any workload:
 
 | Information | Key | Value |
 | --- | --- | --- |
-| `managed-service` | `login-mode` | the entry's `auth-mode`, verbatim |
+| `managed-service` | `login-mode` | the entry's `auth-mode`, verbatim; `external-identity-scoped` when the entry names `read-only-principals` |
 | `managed-service` | `instance` | the entry's `instance-connection-name`, verbatim |
 | `managed-service` | `owner-principal` | with `auth-mode: external-identity`: the `service-identity` principal declared for the managed service itself, which its bootstrap Job logs in as |
-| `managed-service` | `runtime-principals` | with `auth-mode: external-identity`: the identities of the services of this render that depend on it at run time (their own `service-identity`, or the entry's `identity`), comma-separated and sorted |
+| `managed-service` | `runtime-principals` | with `auth-mode: external-identity`: the identities of the services of this render that depend on it at run time (their own `service-identity`, or the entry's `identity`), comma-separated and sorted, plus the entry's `read-only-principals` |
+| `managed-service` | `read-only-principals` | only when the entry names them: those principals, comma-separated and sorted |
 | `in-cluster-service` | — | the environment lists the service in `in-cluster-services` |
 
 The keys are the agent's spellings, not the entry's, because `auth-mode` and
@@ -266,6 +268,15 @@ a restricted render applies to every value it is handed. A managed service in
 `external-identity` mode with no `service-identity` is refused by name — a Job
 with no identity cannot log in — and so is a run-time dependent with no
 identity to reach it as.
+
+`read-only-principals` is refused by name when it is not a non-empty list of
+distinct principals, when the entry's `auth-mode` is not `external-identity`,
+or when it names the managed service's own `service-identity` (the migration
+owner). The agent requires every reader to be a runtime principal, so the CLI
+adds each reader to `runtime-principals`. An agent older than
+codefly-dev/service-postgres#231 refuses `external-identity-scoped`, so a
+reader is never silently granted write. An entry without the key is declared
+exactly as before.
 
 `in-cluster-services` is the explicit counterpart of `managed-services`: a list
 of services, keyed the same way and held to the same graph rules, whose server

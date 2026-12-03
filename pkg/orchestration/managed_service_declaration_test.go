@@ -158,6 +158,104 @@ func TestManagedStoreWithoutAnIdentityIsRefusedByName(t *testing.T) {
 	require.Equal(t, map[string]string{"login-mode": "password"}, declarationValues(t, declared, ManagedServiceInformation))
 }
 
+func yamlSequence(values ...string) resources.YAMLValue {
+	node := yaml.Node{Kind: yaml.SequenceNode}
+	for _, value := range values {
+		node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: value})
+	}
+	return resources.YAMLValue{Node: node}
+}
+
+const readerPrincipal = "northwind-aurora-reader@northwind-aurora-data.iam.gserviceaccount.com"
+
+// An entry naming read-only principals asks the agent for the scoped login
+// mode, hands it those principals, and lists them among the runtime principals
+// as the agent requires; the owner and the dependents are declared as before.
+func TestManagedStoreReadOnlyPrincipalsAreDeclaredToTheAgent(t *testing.T) {
+	ctx := t.Context()
+	store := &resources.ServiceIdentity{Module: "records", Name: "store"}
+	world := storeWorkspace(t)
+	world.Env = managedStoreEnvironment()
+	entry := world.Env.ManagedServices["records/store"]
+	entry.Carried[environments.ManagedReadOnlyPrincipalsKey] = yamlSequence(readerPrincipal)
+	world.Env.ManagedServices["records/store"] = entry
+
+	declared, err := withEnvironmentServiceDeclaration(ctx, nil, store, postgresAgent(), world)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{
+		"login-mode":           "external-identity-scoped",
+		"instance":             "northwind-aurora-data:us-east1:northwind-aurora-shared",
+		"owner-principal":      "northwind-aurora-db-store@northwind-aurora-data.iam.gserviceaccount.com",
+		"runtime-principals":   "northwind-aurora-b641b7@northwind-aurora-data.iam.gserviceaccount.com," + readerPrincipal,
+		"read-only-principals": readerPrincipal,
+	}, declarationValues(t, declared, ManagedServiceInformation))
+	require.False(t, resources.IsSensitiveKey("read-only-principals"), "a restricted render would refuse the key")
+	// The entry itself is untouched: its auth-mode is still the CLI's.
+	require.Equal(t, "external-identity", world.Env.ManagedServices["records/store"].Carried["auth-mode"].Value)
+
+	// A reader that is already a dependent's identity is listed once, and
+	// several readers are distinct and sorted.
+	entry.Carried[environments.ManagedReadOnlyPrincipalsKey] = yamlSequence(readerPrincipal, "northwind-aurora-b641b7@northwind-aurora-data.iam.gserviceaccount.com")
+	declared, err = withEnvironmentServiceDeclaration(ctx, nil, store, postgresAgent(), world)
+	require.NoError(t, err)
+	values := declarationValues(t, declared, ManagedServiceInformation)
+	require.Equal(t, "northwind-aurora-b641b7@northwind-aurora-data.iam.gserviceaccount.com,"+readerPrincipal, values["runtime-principals"])
+	require.Equal(t, values["runtime-principals"], values["read-only-principals"])
+}
+
+// An entry without the key is declared exactly as before the key existed: the
+// same values in the same order, and no scoped mode.
+func TestManagedStoreWithoutReadOnlyPrincipalsIsDeclaredAsBefore(t *testing.T) {
+	store := &resources.ServiceIdentity{Module: "records", Name: "store"}
+	world := storeWorkspace(t)
+	world.Env = managedStoreEnvironment()
+	declared, err := withEnvironmentServiceDeclaration(t.Context(), nil, store, postgresAgent(), world)
+	require.NoError(t, err)
+	require.Len(t, declared.GetInfos(), 1)
+	var got [][2]string
+	for _, value := range declared.GetInfos()[0].GetConfigurationValues() {
+		got = append(got, [2]string{value.GetKey(), value.GetValue()})
+	}
+	require.Equal(t, [][2]string{
+		{"login-mode", "external-identity"},
+		{"instance", "northwind-aurora-data:us-east1:northwind-aurora-shared"},
+		{"owner-principal", "northwind-aurora-db-store@northwind-aurora-data.iam.gserviceaccount.com"},
+		{"runtime-principals", "northwind-aurora-b641b7@northwind-aurora-data.iam.gserviceaccount.com"},
+	}, got)
+}
+
+// A read-only principals declaration the agent could not honour as written is
+// refused by name, before anything reaches the agent.
+func TestManagedStoreReadOnlyPrincipalsAreRefusedByName(t *testing.T) {
+	store := &resources.ServiceIdentity{Module: "records", Name: "store"}
+	for _, tc := range []struct {
+		name     string
+		readers  resources.YAMLValue
+		authMode string
+		want     string
+	}{
+		{"not a list", yamlScalar(readerPrincipal), "external-identity", "read-only-principals is not a list of principals"},
+		{"empty", yamlSequence(), "external-identity", "read-only-principals is empty"},
+		{"blank", yamlSequence(" "), "external-identity", "which is not a principal"},
+		{"comma", yamlSequence("a@x.iam.gserviceaccount.com,b@x.iam.gserviceaccount.com"), "external-identity", "which is not a principal"},
+		{"duplicate", yamlSequence(readerPrincipal, " "+readerPrincipal), "external-identity", "names " + readerPrincipal + " twice"},
+		{"the owner", yamlSequence("northwind-aurora-db-store@northwind-aurora-data.iam.gserviceaccount.com"), "external-identity", "cannot be a read-only login"},
+		{"password mode", yamlSequence(readerPrincipal), "password", `its auth-mode is "password"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			world := storeWorkspace(t)
+			world.Env = managedStoreEnvironment()
+			entry := world.Env.ManagedServices["records/store"]
+			entry.Carried["auth-mode"] = yamlScalar(tc.authMode)
+			entry.Carried[environments.ManagedReadOnlyPrincipalsKey] = tc.readers
+			world.Env.ManagedServices["records/store"] = entry
+			_, err := withEnvironmentServiceDeclaration(t.Context(), nil, store, postgresAgent(), world)
+			require.ErrorContains(t, err, tc.want)
+			require.ErrorContains(t, err, "records/store")
+		})
+	}
+}
+
 // postgresAgent is the agent that deploys a database server, at the version a
 // module might pin; peerAgent is any other service agent.
 func postgresAgent() *resources.Agent {
