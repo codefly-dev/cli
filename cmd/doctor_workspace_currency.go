@@ -37,6 +37,8 @@ const checkStatusWarn = "warn"
 
 const pinHoldsKey = "pin-holds"
 
+const workspaceImportsSection = "workspaces"
+
 // currencyTimeout bounds every remote read of the check together. It is the
 // whole reason the check can be on by default: nothing here may wait longer.
 const currencyTimeout = 10 * time.Second
@@ -75,6 +77,7 @@ var readSourceHead = composition.ReadSourceHead
 
 // currencyPin is one pin the check judges: a module or an imported workspace.
 type currencyPin struct {
+	section string // manifest sequence that owns the version field
 	label   string // "billing", "workspace platform"
 	name    string // the name a hold uses
 	source  string
@@ -183,37 +186,14 @@ func checkPinCurrency(ctx context.Context, ws *resources.Workspace, module strin
 	cliDone := make(chan workspaceDiagnostic, 1)
 	go func() { cliDone <- cliCurrency(ctx) }()
 
-	pins, names, overrides := currencyPins(ctx, ws, module)
+	pins, names := currencyPins(ws, module)
+	overrides := moduleOverrides(ctx, ws, module)
 	holds, err := loadPinHolds(ws.Dir())
 	if err != nil {
 		report.add(codePinHoldInvalid, pinHoldsKey, "fail", err.Error(), fmt.Sprintf("fix %s in %s", pinHoldsKey, resources.WorkspaceConfigurationName))
 	}
 
-	// One round trip per source, all at once: the check's whole cost.
-	sources := map[string]*composition.SourceHead{}
-	failures := map[string]error{}
-	var mu sync.Mutex
-	var group sync.WaitGroup
-	read := func(source string) {
-		defer group.Done()
-		head, err := readSourceHead(ctx, source)
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			failures[source] = err
-			return
-		}
-		sources[source] = head
-	}
-	seen := map[string]bool{}
-	for _, source := range append(pinSources(pins), overrideSources(overrides)...) {
-		if !seen[source] {
-			seen[source] = true
-			group.Add(1)
-			go read(source)
-		}
-	}
-	group.Wait()
+	sources, failures := currencySourceHeads(ctx, append(pinSources(pins), overrideSources(overrides)...))
 
 	// An unreadable source is never green: the check could not do its job.
 	unverified := checkStatusWarn
@@ -223,7 +203,7 @@ func checkPinCurrency(ctx context.Context, ws *resources.Workspace, module strin
 	if len(failures) > 0 {
 		unreadable := sortedKeys(failures)
 		report.add(codePinCurrencyUnverified, "pin currency", unverified,
-			fmt.Sprintf("the currency of the pins on %d of %d sources was NOT verified (%s): %v", len(unreadable), len(seen), strings.Join(unreadable, ", "), failures[unreadable[0]]),
+			fmt.Sprintf("the currency of the pins on %d of %d sources was NOT verified (%s): %v", len(unreadable), len(sources)+len(failures), strings.Join(unreadable, ", "), failures[unreadable[0]]),
 			"reconnect (or sign in to GitHub) and run again; a render refuses to proceed on pins it could not compare")
 	}
 
@@ -236,6 +216,7 @@ func checkPinCurrency(ctx context.Context, ws *resources.Workspace, module strin
 			bySource[p.source] = append(bySource[p.source], i)
 		}
 	}
+	var group sync.WaitGroup
 	for source, indexes := range bySource {
 		group.Add(1)
 		go func() {
@@ -372,25 +353,39 @@ func matchingHold(holds []pinHold, usable []bool, p *currencyPin) (*pinHold, int
 	return nil, -1
 }
 
-// currencyPins lists the pins to judge — every pinned module and imported
-// workspace of the composition — the names a hold may use, and the modules that
-// run from a checkout instead of their pin. module narrows what is judged to
-// one module, as a render does, plus the workspace that declares it; the names
-// stay whole, so a hold on a module that is not being rendered is still valid.
-func currencyPins(ctx context.Context, ws *resources.Workspace, module string) (pins []currencyPin, names []string, overrides []moduleOverride) {
-	owner := ""
-	if member, ok := ws.Member(module); ok && module != "" {
-		owner = member.Workspace
-	}
-	for _, imported := range ws.Workspaces {
-		if imported.Source == "" || imported.Version == "" {
-			continue
+// currencyPins lists the effective module pins and all the workspace import
+// pins that led to them. A scoped check judges only the import chain that
+// supplies the chosen module. Hold names still cover the whole composition.
+func currencyPins(ws *resources.Workspace, module string) (pins []currencyPin, names []string) {
+	var collectImports func(*resources.Workspace)
+	collectImports = func(parent *resources.Workspace) {
+		children := parent.ComposedWorkspaces()
+		importForModule := ""
+		if module != "" {
+			for _, child := range children {
+				if _, ok := child.Member(module); ok {
+					importForModule = child.Name
+					break
+				}
+			}
 		}
-		names = append(names, imported.Name)
-		if module == "" || imported.Name == owner {
-			pins = append(pins, currencyPin{label: "workspace " + imported.Name, name: imported.Name, source: imported.Source, version: strings.TrimSpace(imported.Version)})
+		for _, imported := range parent.Workspaces {
+			if imported.Source != "" && imported.Version != "" {
+				names = append(names, imported.Name)
+				if module == "" || imported.Name == importForModule {
+					p := currencyPin{section: workspaceImportsSection, label: "workspace " + imported.Name, name: imported.Name, source: imported.Source, version: strings.TrimSpace(imported.Version)}
+					if parent != ws {
+						p.declaredBy = parent.Name
+					}
+					pins = append(pins, p)
+				}
+			}
+		}
+		for _, child := range children {
+			collectImports(child)
 		}
 	}
+	collectImports(ws)
 	for _, ref := range ws.Modules {
 		if ref.Source == "" || ref.Version == "" {
 			continue
@@ -399,13 +394,47 @@ func currencyPins(ctx context.Context, ws *resources.Workspace, module string) (
 		if module != "" && ref.Name != module {
 			continue
 		}
-		p := currencyPin{label: ref.Name, name: ref.Name, source: ref.Source, version: strings.TrimSpace(ref.Version)}
-		if member, ok := ws.Member(ref.Name); ok && member.Workspace != ws.Name {
-			p.declaredBy = member.Workspace
+		p := currencyPin{section: "modules", label: ref.Name, name: ref.Name, source: ref.Source, version: strings.TrimSpace(ref.Version)}
+		if member, ok := ws.Member(ref.Name); ok {
+			if member.Workspace != ws.Name {
+				p.declaredBy = member.Workspace
+			}
+			if member.Role == resources.MemberRoleSolution {
+				p.section = "solutions"
+			}
 		}
 		pins = append(pins, p)
 	}
-	return pins, names, moduleOverrides(ctx, ws, module)
+	return pins, names
+}
+
+func currencySourceHeads(ctx context.Context, requested []string) (map[string]*composition.SourceHead, map[string]error) {
+	// One round trip per source, all at once: the check's whole cost.
+	sources := map[string]*composition.SourceHead{}
+	failures := map[string]error{}
+	var mu sync.Mutex
+	var group sync.WaitGroup
+	read := func(source string) {
+		defer group.Done()
+		head, err := readSourceHead(ctx, source)
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			failures[source] = err
+			return
+		}
+		sources[source] = head
+	}
+	seen := map[string]bool{}
+	for _, source := range requested {
+		if !seen[source] {
+			seen[source] = true
+			group.Add(1)
+			go read(source)
+		}
+	}
+	group.Wait()
+	return sources, failures
 }
 
 func pinSources(pins []currencyPin) []string {

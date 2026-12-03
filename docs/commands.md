@@ -3154,7 +3154,7 @@ codefly delete service api
 
 ### `codefly update`
 
-Move the agents services run on, or a repository's dependencies.
+Move workspace composition pins, service agents, or repository dependencies.
 
 ```bash
 codefly update workspace                                              # every service to its latest compatible release
@@ -3164,6 +3164,18 @@ codefly update service api --agent-version 0.1.47-dev.abc123def456    # pin one 
 codefly update deps                                                   # Go dependencies under the current directory
 codefly update deps --dependency golang.org/x/net@v0.62.0              # only this existing external requirement, including indirect pins
 ```
+
+For composition changes, preview the proposed revisions in the workspace that owns the declarations, then apply and check its effective composition:
+
+```bash
+codefly update pins --dry-run
+codefly update pins
+codefly doctor workspace --require-current-pins
+```
+
+`update pins` updates the version fields in this workspace's `modules:`, `solutions:` and `workspaces:` entries. A commit pin follows its source's default branch tip. An exact release pin follows the newest stable version and keeps its leading `v` when present. A current range or `latest` keeps its meaning; widening an incompatible range requires an explicit decision. A valid `pin-holds:` entry retains its exact pin through its stated date. The update reports inherited stale pins with the workspace that owns them. Run the update there, publish the upstream change, then update the import in the consumer.
+
+The CLI compares the sources before writing and replaces the manifest atomically. Unreadable sources, malformed holds, and directly owned selectors that need a decision fail the update. Preview and apply leave local checkout selections alone. Use Doctor after an import moves to inspect the newly selected composition and any active overrides.
 
 Without flags, `update workspace` and `update service` move to the agent's
 **latest release** — never a prerelease. Pinning an exact version, a
