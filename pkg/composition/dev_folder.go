@@ -77,7 +77,7 @@ func GatherDevFolder(ctx context.Context, workspace, destination string) (string
 		return "", fmt.Errorf("choose a destination outside %s", root)
 	}
 	if _, err := os.Lstat(destination); err == nil {
-		if dir, f, err := readDevFolder(destination); err == nil && dir == destination && len(f.Repositories) > 0 {
+		if dir, f, recordErr := readDevFolder(destination); recordErr == nil && dir == destination && len(f.Repositories) > 0 {
 			entry := f.Repositories[0]
 			if entry.Origin == origin && f.Workspace == filepath.Join(entry.Directory, sub) {
 				if entry.Base != base {
@@ -99,41 +99,8 @@ func GatherDevFolder(ctx context.Context, workspace, destination string) (string
 	}
 	defer os.RemoveAll(staging)
 	f := devFolder{Imports: map[string]string{}}
-	checkout := func(source, url, sha string) (string, error) {
-		for _, r := range f.Repositories {
-			if r.Origin == url && r.Base == sha {
-				return filepath.Join(staging, r.Directory), nil
-			}
-		}
-		name := strings.TrimSuffix(filepath.Base(source), ".git")
-		dir := filepath.Join(staging, name)
-		if _, err := os.Stat(dir); err == nil {
-			name += "-" + sha
-			dir = filepath.Join(staging, name)
-		}
-		if _, err := devGit(ctx, staging, "clone", "--no-local", "--no-checkout", "--", source, dir); err != nil {
-			return "", err
-		}
-		// A full clone can omit a pinned commit outside the advertised refs.
-		if _, err := devGit(ctx, dir, "cat-file", "-e", sha+"^{commit}"); err != nil {
-			if _, err = devGit(ctx, dir, "fetch", "--no-tags", "origin", sha); err != nil {
-				return "", err
-			}
-		}
-		if _, err := devGit(ctx, dir, "checkout", "-B", "codefly-dev", sha); err != nil {
-			return "", err
-		}
-		if _, err := devGit(ctx, dir, "remote", "set-url", "origin", url); err != nil {
-			return "", err
-		}
-		pushURL, err := devGit(ctx, dir, "remote", "get-url", "--push", "origin")
-		if err != nil {
-			return "", err
-		}
-		f.Repositories = append(f.Repositories, devRepo{Directory: name, Origin: url, Base: sha, PushURL: pushURL})
-		return dir, nil
-	}
-	entry, e := checkout(root, origin, base)
+
+	entry, e := f.checkout(ctx, staging, root, origin, base)
 	if e != nil {
 		return "", e
 	}
@@ -152,82 +119,11 @@ func GatherDevFolder(ctx context.Context, workspace, destination string) (string
 	if e != nil {
 		return "", e
 	}
-	acquire := func(ref *resources.ModuleReference) (string, error) {
-		cache, err := pinnedModuleCacheRoot()
-		if err != nil {
-			return "", err
-		}
-		cached, pin, err := ensurePinnedArtifact(ctx, ref, cache)
-		if err != nil {
-			return "", err
-		}
-		repo, err := devGit(ctx, cached, "rev-parse", "--show-toplevel")
-		if err != nil {
-			return "", err
-		}
-		revision := pin
-		if _, ok := CommitPin(pin); !ok {
-			revision = "refs/tags/" + pin + "^{commit}"
-		}
-		sha, err := devGit(ctx, repo, "rev-parse", "--verify", revision)
-		if err != nil {
-			return "", err
-		}
-		url := PinnedSourceURL(ref.Source)
-		// Clone the owning repository so developers have full branch history.
-		dir, err := checkout(url, url, sha)
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(dir, ref.Module), nil
-	}
-	ctx = resources.WithWorkspaceResolver(ctx, func(ctx context.Context, r *resources.WorkspaceReference) (string, error) {
-		dir, err := acquire(&resources.ModuleReference{Source: r.Source, Version: r.Version, Module: r.Workspace})
-		if err != nil {
-			return "", err
-		}
-		f.Imports[devImportKey(r)], err = filepath.Rel(staging, dir)
-		return dir, err
-	})
-	w, e := resources.LoadWorkspaceFromDir(ctx, workspaceDir)
-	if e != nil {
+
+	if e = f.bindModules(ctx, staging, entry, sub, workspaceDir); e != nil {
 		return "", e
 	}
-	overlay := &resources.LocalOverlay{Resolve: map[string]*resources.ModuleResolveDirective{}}
-	for _, r := range w.Modules {
-		if r.Source == "" || r.PathOverride != nil {
-			continue
-		}
-		dir, err := acquire(r)
-		if err != nil {
-			return "", err
-		}
-		rel, err := filepath.Rel(workspaceDir, dir)
-		if err != nil {
-			return "", err
-		}
-		overlay.Resolve[r.Name] = &resources.ModuleResolveDirective{Path: rel}
-	}
-	if len(overlay.Resolve) > 0 {
-		if NearestOverlayDir(workspaceDir) != "" {
-			return "", fmt.Errorf("gathered source already contains a local overlay")
-		}
-		if e = resources.SaveLocalOverlay(ctx, workspaceDir, overlay); e != nil {
-			return "", e
-		}
-		_, e = devGit(ctx, entry, "check-ignore", "--", filepath.Join(sub, resources.LocalOverlayConfigurationName))
-		if e != nil {
-			exclude := filepath.Join(entry, ".git", "info", "exclude")
-			file, err := os.OpenFile(exclude, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
-			if err != nil {
-				return "", err
-			}
-			_, err = fmt.Fprintln(file, "\n"+resources.LocalOverlayConfigurationName)
-			if closeErr := file.Close(); err != nil || closeErr != nil {
-				return "", errors.Join(err, closeErr)
-			}
-		}
-	}
+
 	data, e := json.MarshalIndent(f, "", "  ")
 	if e != nil {
 		return "", e
@@ -296,4 +192,118 @@ func InspectDevFolder(ctx context.Context, from, branch string, out io.Writer) e
 		}
 	}
 	return errors.Join(failures...)
+}
+
+func (f *devFolder) checkout(ctx context.Context, staging, source, url, sha string) (string, error) {
+	for _, r := range f.Repositories {
+		if r.Origin == url && r.Base == sha {
+			return filepath.Join(staging, r.Directory), nil
+		}
+	}
+	name := strings.TrimSuffix(filepath.Base(source), ".git")
+	dir := filepath.Join(staging, name)
+	if _, err := os.Stat(dir); err == nil {
+		name += "-" + sha
+		dir = filepath.Join(staging, name)
+	}
+	if _, err := devGit(ctx, staging, "clone", "--no-local", "--no-checkout", "--", source, dir); err != nil {
+		return "", err
+	}
+	// A full clone can omit a pinned commit outside the advertised refs.
+	if _, err := devGit(ctx, dir, "cat-file", "-e", sha+"^{commit}"); err != nil {
+		if _, err = devGit(ctx, dir, "fetch", "--no-tags", "origin", sha); err != nil {
+			return "", err
+		}
+	}
+	if _, err := devGit(ctx, dir, "checkout", "-B", "codefly-dev", sha); err != nil {
+		return "", err
+	}
+	if _, err := devGit(ctx, dir, "remote", "set-url", "origin", url); err != nil {
+		return "", err
+	}
+	pushURL, err := devGit(ctx, dir, "remote", "get-url", "--push", "origin")
+	if err != nil {
+		return "", err
+	}
+	f.Repositories = append(f.Repositories, devRepo{Directory: name, Origin: url, Base: sha, PushURL: pushURL})
+	return dir, nil
+}
+func (f *devFolder) acquire(ctx context.Context, staging string, ref *resources.ModuleReference) (string, error) {
+	cache, err := pinnedModuleCacheRoot()
+	if err != nil {
+		return "", err
+	}
+	cached, pin, err := ensurePinnedArtifact(ctx, ref, cache)
+	if err != nil {
+		return "", err
+	}
+	repo, err := devGit(ctx, cached, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	revision := pin
+	if _, ok := CommitPin(pin); !ok {
+		revision = "refs/tags/" + pin + "^{commit}"
+	}
+	sha, err := devGit(ctx, repo, "rev-parse", "--verify", revision)
+	if err != nil {
+		return "", err
+	}
+	url := PinnedSourceURL(ref.Source)
+	// Clone the owning repository so developers have full branch history.
+	dir, err := f.checkout(ctx, staging, url, url, sha)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, ref.Module), nil
+}
+func (f *devFolder) bindModules(ctx context.Context, staging, entry, sub, workspaceDir string) error {
+	ctx = resources.WithWorkspaceResolver(ctx, func(ctx context.Context, r *resources.WorkspaceReference) (string, error) {
+		dir, err := f.acquire(ctx, staging, &resources.ModuleReference{Source: r.Source, Version: r.Version, Module: r.Workspace})
+		if err != nil {
+			return "", err
+		}
+		f.Imports[devImportKey(r)], err = filepath.Rel(staging, dir)
+		return dir, err
+	})
+	w, e := resources.LoadWorkspaceFromDir(ctx, workspaceDir)
+	if e != nil {
+		return e
+	}
+	overlay := &resources.LocalOverlay{Resolve: map[string]*resources.ModuleResolveDirective{}}
+	for _, r := range w.Modules {
+		if r.Source == "" || r.PathOverride != nil {
+			continue
+		}
+		dir, err := f.acquire(ctx, staging, r)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(workspaceDir, dir)
+		if err != nil {
+			return err
+		}
+		overlay.Resolve[r.Name] = &resources.ModuleResolveDirective{Path: rel}
+	}
+	if len(overlay.Resolve) > 0 {
+		if NearestOverlayDir(workspaceDir) != "" {
+			return fmt.Errorf("gathered source already contains a local overlay")
+		}
+		if e = resources.SaveLocalOverlay(ctx, workspaceDir, overlay); e != nil {
+			return e
+		}
+		_, e = devGit(ctx, entry, "check-ignore", "--", filepath.Join(sub, resources.LocalOverlayConfigurationName))
+		if e != nil {
+			exclude := filepath.Join(entry, ".git", "info", "exclude")
+			file, err := os.OpenFile(exclude, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintln(file, "\n"+resources.LocalOverlayConfigurationName)
+			if closeErr := file.Close(); err != nil || closeErr != nil {
+				return errors.Join(err, closeErr)
+			}
+		}
+	}
+	return nil
 }

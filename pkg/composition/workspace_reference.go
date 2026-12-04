@@ -43,9 +43,9 @@ func ResolveWorkspaceReference(ctx context.Context, ref *resources.WorkspaceRefe
 		return ref.SelectedDirectory(selection)
 	}
 	if declaration := resources.DeclaringWorkspaceDir(ctx); declaration != "" {
-		root, folder, err := readDevFolder(declaration)
-		if err != nil && !os.IsNotExist(err) {
-			return "", err
+		root, folder, recordErr := readDevFolder(declaration)
+		if recordErr != nil && !os.IsNotExist(recordErr) {
+			return "", recordErr
 		}
 		if folder != nil {
 			if rel, ok := folder.Imports[devImportKey(ref)]; ok {

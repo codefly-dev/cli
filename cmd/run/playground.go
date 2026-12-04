@@ -17,7 +17,7 @@ func PlaygroundCmd() *cobra.Command {
 
 func newPlaygroundCmd(executable func() (string, error)) *cobra.Command {
 	var scope string
-	var bindingsOnly, headless bool
+	var bindingsOnly, runHeadless bool
 	cmd := &cobra.Command{Use: "playground [-- RUN_SERVICE_FLAGS...]", Short: "Prepare and start the playground declared in playground.codefly.yaml", Args: func(c *cobra.Command, args []string) error {
 		if len(args) > 0 && c.ArgsLenAtDash() != 0 {
 			return fmt.Errorf("pass additional run service flags after --")
@@ -59,8 +59,8 @@ func newPlaygroundCmd(executable func() (string, error)) *cobra.Command {
 			child.Stdin = c.InOrStdin()
 			child.Stdout = c.OutOrStdout()
 			child.Stderr = c.ErrOrStderr()
-			if err := child.Run(); err != nil {
-				return fmt.Errorf("%s %v in %s: %w", filepath.Base(tool), argv, dir, err)
+			if runErr := child.Run(); runErr != nil {
+				return fmt.Errorf("%s %v in %s: %w", filepath.Base(tool), argv, dir, runErr)
 			}
 			return nil
 		}
@@ -103,13 +103,13 @@ func newPlaygroundCmd(executable func() (string, error)) *cobra.Command {
 		if scope != "" {
 			argv = append(argv, "--naming-scope", scope)
 		}
-		if headless {
+		if runHeadless {
 			argv = append(argv, "--headless")
 		}
 		return run(spec.Workspace, binary, append(argv, args...)...)
 	}}
 	cmd.Flags().StringVar(&scope, "naming-scope", "", "Isolate the playground's local run")
 	cmd.Flags().BoolVar(&bindingsOnly, "bindings-only", false, "Generate runnable bindings and exit")
-	cmd.Flags().BoolVar(&headless, "headless", false, "Start the service run in headless mode")
+	cmd.Flags().BoolVar(&runHeadless, "headless", false, "Start the service run in headless mode")
 	return cmd
 }
