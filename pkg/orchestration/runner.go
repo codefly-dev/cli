@@ -58,7 +58,8 @@ type Runner struct {
 
 	// outputProperty hub.
 	// isStarted is written by Stop/Start handlers and read by Follow.
-	isStarted atomic.Bool
+	isStarted        atomic.Bool
+	exitRecoveryUsed atomic.Bool
 
 	// everStarted latches on the first successful Start and is never cleared.
 	// isStarted cannot answer "has this service ever run", because Stop clears
@@ -1758,19 +1759,12 @@ func (runner *Runner) Follow(ctx context.Context) error {
 					return
 				}
 
-				// Detect that the underlying runner process died after a
-				// successful start. The plugin sets StartStatus → ERROR via
-				// MarkRunnerExited; we mirror that into a flow-level failure
-				// so `codefly run` can shut down the rest of the stack.
-				if runner.isStarted.Load() && info.StartStatus != nil &&
-					info.StartStatus.State == runtimev1.StartStatus_ERROR &&
-					runner.failureSink != nil {
-					msg := info.StartStatus.Message
-					if msg == "" {
-						msg = "runner exited"
+				// An unexpected child exit is terminal unless this run
+				// selected this service for its one recovery.
+				if runner.isStarted.Load() && info.GetStartStatus().GetState() == runtimev1.StartStatus_ERROR && runner.failureSink != nil {
+					if runner.handleRunnerExit(ctx, info.GetStartStatus().GetMessage()) {
+						continue
 					}
-					w.Error("runner died after start", wool.Field("message", msg))
-					runner.failureSink(runner.Unique(), msg)
 					return
 				}
 
@@ -1792,6 +1786,26 @@ func (runner *Runner) Follow(ctx context.Context) error {
 		}
 	}()
 	return nil
+}
+
+// handleRunnerExit returns true when the graph accepted a recovery action
+// and Follow should continue watching the replacement.
+func (runner *Runner) handleRunnerExit(ctx context.Context, message string) bool {
+	w := wool.Get(ctx).In("service.Follow", wool.ThisField(runner.instance))
+	if message == "" {
+		message = "runner exited"
+	}
+	if runner.world != nil && runner.world.serviceExitRecovery == runner.Unique() && runner.exitRecoveryUsed.CompareAndSwap(false, true) {
+		w.Warn("workload exited after start; attempting service recovery", wool.Field("message", message))
+		err := runner.handleDesiredState(ctx, runtimev1.DesiredState_START)
+		if err == nil {
+			return true
+		}
+		message = fmt.Sprintf("%s; recovery failed: %v", message, err)
+	}
+	w.Error("runner died after start", wool.Field("message", message))
+	runner.failureSink(runner.Unique(), message)
+	return false
 }
 
 func (runner *Runner) Unique() string {

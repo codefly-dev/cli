@@ -328,6 +328,12 @@ resolve).
 so naming more than one root with either is rejected. `--exclude-root` leaves
 out the first service named; the ones named after it still start.
 
+For a local recovery check, pass `--recover-service-once module/service`.
+If that workload exits after startup, its own agent stops the old instance and
+the run starts the service again through its normal initialization and admission.
+The other services stay in the same graph. A second exit of that workload,
+an unselected workload exit, a failed startup or a lost agent ends the run.
+
 ```bash
 codefly run service api
 codefly run service beacon-go/backend quill/backend   # One graph, shared host started once

@@ -22,6 +22,7 @@ var servicePath string
 // Output environment variables
 var outputEnv string
 var outputEnvService string
+var recoverServiceOnce string
 
 // Remote services
 var remotes []string

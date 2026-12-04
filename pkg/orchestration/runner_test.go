@@ -323,3 +323,37 @@ func TestFollowKeepsMonitoringAfterFastRestart(t *testing.T) {
 		t.Fatal("runner death was not reported after restart")
 	}
 }
+
+func TestFollowRecoversOnlyTheSelectedServiceOnce(t *testing.T) {
+	for _, selected := range []string{"", "other/service", "backend/auth-sidecar"} {
+		t.Run("select="+selected, func(t *testing.T) {
+			exited := &runtimev1.InformationResponse{StartStatus: &runtimev1.StartStatus{State: runtimev1.StartStatus_ERROR, Message: "runner exited"}}
+			client := &restartRuntimeClient{information: []*runtimev1.InformationResponse{exited, exited}}
+			runner := runnerWithRuntimeClient(client)
+			runner.world = &World{serviceExitRecovery: selected}
+			runner.markStarted()
+			var restarted []Action
+			runner.callback = func(_ context.Context, action Action) error {
+				restarted = append(restarted, action)
+				runner.markStarted()
+				return nil
+			}
+			failures := make(chan FlowFailure, 1)
+			runner.failureSink = func(name, msg string) { failures <- FlowFailure{Service: name, Message: msg} }
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			require.NoError(t, runner.Follow(ctx))
+			select {
+			case failure := <-failures:
+				require.Equal(t, FlowFailure{Service: runner.Unique(), Message: "runner exited"}, failure)
+				if selected == runner.Unique() {
+					require.Equal(t, []Action{{Service: runner.Unique(), Type: RuntimeInit}}, restarted)
+				} else {
+					require.Empty(t, restarted)
+				}
+			case <-ctx.Done():
+				t.Fatal("child exit was not reported")
+			}
+		})
+	}
+}

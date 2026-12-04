@@ -5083,6 +5083,7 @@ Flags:
       --output-env-service string                 Service whose runtime environment to export (module/service; defaults to the root service)
       --profile string                            Named workspace run profile
       --readiness-timeout duration                Maximum time to wait for the flow to become ready (default 5m0s)
+      --recover-service-once string               Restart the named module/service once if its workload exits after startup
       --remote strings                            Remote services
       --runtime-context string                    Runtime context for the flow (native/container/nix/free; free picks the first advertised backend) (default "free")
       --service-path string                       Path to the service
