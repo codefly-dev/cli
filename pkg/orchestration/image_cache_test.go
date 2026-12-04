@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -200,8 +201,6 @@ type imageCacheHarness struct {
 	goCalls []goCall
 	// goMods records the go.mod each go command the prefetch runs reads.
 	goMods []string
-	// gitCalls records every git command the git source prefetch runs.
-	gitCalls [][]string
 }
 
 func newImageCacheHarness(t *testing.T, push, registryServes bool) *imageCacheHarness {
@@ -300,10 +299,7 @@ func (harness *imageCacheHarness) build(t *testing.T) string {
 	prefetch.run = harness.goRun()
 	world.goModulePrefetch = prefetch
 	t.Cleanup(func() { require.NoError(t, prefetch.Close()) })
-	gitPrefetch := newGitSourcePrefetch()
-	gitPrefetch.run = recordingGit(&harness.gitCalls, "")
-	world.gitSourcePrefetch = gitPrefetch
-	t.Cleanup(func() { require.NoError(t, gitPrefetch.Close()) })
+	t.Cleanup(func() { require.NoError(t, world.gitSourcePrefetch.Close()) })
 	build, err := harness.run(ctx, instance, world)
 	require.NoError(t, err)
 	if harness.push {
@@ -463,23 +459,49 @@ func TestAnUpToDateImageFetchesNoGoModules(t *testing.T) {
 func TestAnUpToDateImageFetchesNoGitSources(t *testing.T) {
 	harness := newImageCacheHarness(t, true, true)
 	harness.peer.gitSources = true
+	repository, locked := gitSourceRepository(t, "sha1")
+	latest, err := exec.Command("git", "--git-dir="+strings.TrimPrefix(repository, "file://"), "rev-parse", "main").Output()
+	require.NoError(t, err)
+	harness.peer.gitCommit = locked
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	require.NoError(t, os.WriteFile(config, []byte(fmt.Sprintf("[url %q]\n insteadOf = %s\n", repository, gitSourceURL)), 0600))
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	// Count actual host fetches and inspect the locked refspec, independently of the container build stub.
+	realGit, err := exec.LookPath("git")
+	require.NoError(t, err)
+	dir := t.TempDir()
+	fetchLog := filepath.Join(dir, "fetches")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "git"), []byte(`#!/bin/sh
+for arg do
+  if [ "$arg" = fetch ]; then printf '%s\n' "$*" >> "$FETCH_LOG"; break; fi
+done
+exec "$REAL_GIT" "$@"
+`), 0700))
+	t.Setenv("REAL_GIT", realGit)
+	t.Setenv("FETCH_LOG", fetchLog)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	fetches := func() []string {
+		b, err := os.ReadFile(fetchLog)
+		require.NoError(t, err)
+		return strings.Split(strings.TrimSpace(string(b)), "\n")
+	}
 	require.NoError(t, os.WriteFile(filepath.Join(harness.docker.dir, "hook"), []byte(`printf '%s\n' "$@" > "$STATE/args"`+"\n"), 0o644))
 	first := harness.build(t)
 	require.Equal(t, 1, harness.docker.calls(t, "build"))
-	require.Len(t, harness.gitCalls, 3, "the first build fetches the declared commit")
+	require.Len(t, fetches(), 1, "the first build fetches the declared commit")
 	args, err := os.ReadFile(filepath.Join(harness.docker.dir, "args"))
 	require.NoError(t, err)
 	require.Contains(t, string(args), "--build-context\ngitsources=")
 
 	require.Equal(t, first, harness.build(t))
 	require.Equal(t, 1, harness.docker.calls(t, "build"))
-	require.Len(t, harness.gitCalls, 3, "an image built from these inputs needs no fetch")
+	require.Len(t, fetches(), 1, "an image built from these inputs needs no fetch")
 
-	harness.peer.gitCommit = commitTwo
+	harness.peer.gitCommit = strings.TrimSpace(string(latest))
 	require.NotEqual(t, first, harness.build(t))
 	require.Equal(t, 2, harness.docker.calls(t, "build"))
-	require.Len(t, harness.gitCalls, 6, "a changed commit is fetched before it is built")
-	require.Contains(t, harness.gitCalls[4], "+"+commitTwo+":"+coreservices.GitSourceMirrorRef(commitTwo))
+	require.Len(t, fetches(), 2, "a changed commit is fetched before it is built")
+	require.Contains(t, fetches()[1], "+"+harness.peer.gitCommit+":"+coreservices.GitSourceMirrorRef(harness.peer.gitCommit))
 }
 
 // TestPlaceholderProxiesNormalizeLikeFetchedPaths pins what lets the reuse

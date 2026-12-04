@@ -5,6 +5,7 @@ package orchestration
 import (
 	"context"
 	"fmt"
+	"github.com/codefly-dev/core/runners/gitsource"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,9 +57,9 @@ func TestALockedGitSourceIsMirroredWithTheHostsGitConfiguration(t *testing.T) {
 			repository, locked := gitSourceRepository(t, "sha1")
 			reachLockedSourceThroughGit(t, repository, extra)
 
-			prefetch := newGitSourcePrefetch()
+			prefetch := gitsource.New("")
 			t.Cleanup(func() { require.NoError(t, prefetch.Close()) })
-			mirrors, err := prefetch.mirrorsFor(ctx, &builderv1.DockerBuildRecipe{Name: "app", GitSourceDownloads: []*builderv1.GitSourceDownload{
+			mirrors, err := prefetch.MirrorsFor(ctx, &builderv1.DockerBuildRecipe{Name: "app", GitSourceDownloads: []*builderv1.GitSourceDownload{
 				{Repository: lockedGitSource, Commit: locked, MirrorContext: "gitsources"},
 			}})
 			require.NoError(t, err)
@@ -94,14 +95,14 @@ func TestAGitSourceBuildNeedsNoCredentialWithThePrefetchedMirror(t *testing.T) {
 	repository, locked := gitSourceRepository(t, "sha1")
 	reachLockedSourceThroughGit(t, repository, "")
 
-	prefetch := newGitSourcePrefetch()
+	prefetch := gitsource.New("")
 	t.Cleanup(func() { require.NoError(t, prefetch.Close()) })
 	recipe := &builderv1.DockerBuildRecipe{
 		Name: "app", Dockerfile: "Dockerfile", Context: ".", Image: "codefly-git-source-prefetch-test:latest",
 		Platforms:          []string{"linux/" + goArch(t)},
 		GitSourceDownloads: []*builderv1.GitSourceDownload{{Repository: lockedGitSource, Commit: locked, MirrorContext: "gitsources"}},
 	}
-	mirrors, err := prefetch.mirrorsFor(ctx, recipe)
+	mirrors, err := prefetch.MirrorsFor(ctx, recipe)
 	require.NoError(t, err)
 
 	contextDir := t.TempDir()

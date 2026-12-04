@@ -440,7 +440,7 @@ func (b *Builder) Plan(ctx context.Context) (*OutputProperty, error) {
 			// the host's git fetches it, the build reads a mirror context.
 			if len(recipe.GetGitSourceDownloads()) > 0 {
 				w.Info("fetching git sources before any image build", wool.Field("recipe", recipe.GetName()))
-				mirrors, err := b.world.gitSources().mirrorsFor(ctx, recipe)
+				mirrors, err := b.world.gitSources().MirrorsFor(ctx, recipe)
 				if err != nil {
 					w.Warn("cannot fetch the git sources this recipe declares",
 						wool.Field("recipe", recipe.GetName()), wool.ErrField(err))

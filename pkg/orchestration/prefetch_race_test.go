@@ -1,6 +1,7 @@
 package orchestration
 
 import (
+	"github.com/codefly-dev/core/runners/gitsource"
 	"sync"
 	"testing"
 )
@@ -16,7 +17,7 @@ func TestPrefetchesAreCreatedOnceUnderConcurrency(t *testing.T) {
 
 	var wg sync.WaitGroup
 	mods := make([]*goModulePrefetch, goroutines)
-	gits := make([]*gitSourcePrefetch, goroutines)
+	gits := make([]*gitsource.Prefetch, goroutines)
 	for i := 0; i < goroutines; i++ {
 		wg.Add(1)
 		go func(i int) {
