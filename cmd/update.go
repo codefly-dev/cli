@@ -8,12 +8,12 @@ import (
 // UpdateCmd represents the update command
 var UpdateCmd = &cobra.Command{
 	Use:   "update",
-	Short: "Refresh service agents or repository dependencies",
+	Short: "Refresh composition pins, service agents or repository dependencies",
 }
 
 func init() {
 	UpdateCmd.AddCommand(update.WorkspaceCmd)
 	UpdateCmd.AddCommand(update.ServiceCmd)
 	UpdateCmd.AddCommand(update.DepsCmd)
-	// UpdateCmd.AddCommand(update.ModuleCmd)
+	UpdateCmd.AddCommand(newUpdatePinsCommand())
 }

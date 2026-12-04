@@ -5917,7 +5917,7 @@ Flags:
 
 ## `codefly update`
 
-Refresh service agents or repository dependencies
+Refresh composition pins, service agents or repository dependencies
 
 ```
 codefly update <subcommand>
@@ -5926,6 +5926,7 @@ codefly update <subcommand>
 Subcommands:
 
 - [`codefly update deps`](#codefly-update-deps)
+- [`codefly update pins`](#codefly-update-pins)
 - [`codefly update service`](#codefly-update-service)
 - [`codefly update workspace`](#codefly-update-workspace)
 
@@ -5972,6 +5973,24 @@ Flags:
       --dir string                Root to update (default: current directory; recurses into every go.mod)
       --go string                 Pin the Go toolchain to this version across every go.mod + go.work (e.g. 1.26.4) — clears stdlib CVEs in standalone/CI builds
       --stale-days int            Audit: fail when a suppression's reviewed date is older than this many days (0 disables) (default 45)
+```
+
+## `codefly update pins`
+
+Update this workspace's module, solution and workspace pins
+
+```
+Compare composition pins with their sources, using the same currency check as doctor workspace. Move commit pins to the default branch tip and exact release pins to the newest stable release. Keep exact, unexpired pin-holds. A stale version range needs its owner's compatibility decision. Report inherited pins in their declaring workspace. Only the current workspace manifest is edited.
+```
+
+```
+codefly update pins [flags]
+```
+
+Flags:
+
+```
+      --dry-run[=true|false]   Show the pin changes without writing the workspace manifest
 ```
 
 ## `codefly update service`
