@@ -93,7 +93,10 @@ Mergeability is not CI evidence: before merging, publication requires successful
 checks and commit statuses on the exact PR head, and refuses failed or cancelled
 checks even when GitHub allows the merge. Missing or pending checks keep waiting.
 Before pushing a tag it also requires successful CI on the actual tag commit,
-including when finishing an untagged release already on main.
+including when finishing an untagged release already on main. GitHub’s own
+Dependabot update job is dependency maintenance. The publisher identifies
+its Actions workflow by the check suite, commit, event, actor and GitHub-owned
+workflow path. A repository CI job named `Dependabot` still counts.
 
 That is what lets `main` enforce its checks on **every** account (`enforce_admins: true`).
 Pushing a freshly-created release commit straight to `main` can never satisfy a required check

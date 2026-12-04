@@ -221,6 +221,33 @@ func (l *pullRequestLanding) readChecks(ctx context.Context, sha string) (bool, 
 	return verdict.ready, verdict.failed, err
 }
 
+// GitHub also runs dependency maintenance under its Actions app. A job name
+// alone is user-controlled. Confirm the platform-owned workflow on this exact
+// commit and check suite before excluding it from the release verdict.
+func (l *pullRequestLanding) dependabotMaintenance(ctx context.Context, sha string, check *github.CheckRun) (bool, error) {
+	if check.GetApp().GetSlug() == dependabotApp {
+		return true, nil
+	}
+	suite := check.GetCheckSuite().GetID()
+	if check.GetApp().GetSlug() != githubActionsApp || check.GetName() != "Dependabot" || suite == 0 {
+		return false, nil
+	}
+	const actor = "dependabot[bot]"
+	runs, _, err := l.client.Actions.ListRepositoryWorkflowRuns(ctx, l.owner, l.repo, &github.ListWorkflowRunsOptions{
+		CheckSuiteID: suite, HeadSHA: sha, Actor: actor, Event: "dynamic",
+	})
+	if err != nil {
+		return false, fmt.Errorf("identify dependency maintenance check suite %d: %w", suite, err)
+	}
+	for _, run := range runs.WorkflowRuns {
+		if run.GetCheckSuiteID() == suite && run.GetHeadSHA() == sha && run.GetEvent() == "dynamic" &&
+			run.GetActor().GetLogin() == actor && run.GetPath() == "dynamic/dependabot/dependabot-updates" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (l *pullRequestLanding) inspectChecks(ctx context.Context, sha string) (checkVerdict, error) {
 	publisher, identityErr := l.publisherCheck(ctx, sha)
 	if identityErr != nil {
@@ -235,7 +262,11 @@ func (l *pullRequestLanding) inspectChecks(ctx context.Context, sha string) (che
 			return checkVerdict{}, err
 		}
 		for _, run := range runs.CheckRuns {
-			if run.GetApp().GetSlug() == dependabotApp || (publisher != 0 && run.GetID() == publisher && run.GetApp().GetSlug() == githubActionsApp) {
+			maintenance, err := l.dependabotMaintenance(ctx, sha, run)
+			if err != nil {
+				return checkVerdict{}, err
+			}
+			if maintenance || (publisher != 0 && run.GetID() == publisher && run.GetApp().GetSlug() == githubActionsApp) {
 				continue
 			}
 			observed = true

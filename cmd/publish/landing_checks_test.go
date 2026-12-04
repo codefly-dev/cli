@@ -94,6 +94,43 @@ func TestReleaseChecksIgnoreDependabotUpdateJob(t *testing.T) {
 	}
 }
 
+func TestReleaseChecksIdentifyDynamicDependabotRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, actor, event, sha string
+		suite                         int
+		ignore                        bool
+	}{
+		{"maintenance", "dynamic/dependabot/dependabot-updates", "dependabot[bot]", "dynamic", "head", 22, true},
+		{"repository CI", ".github/workflows/dependabot.yml", "dependabot[bot]", "dynamic", "head", 22, false},
+		{"ordinary actor", "dynamic/dependabot/dependabot-updates", "some-user", "dynamic", "head", 22, false},
+		{"ordinary event", "dynamic/dependabot/dependabot-updates", "dependabot[bot]", "push", "head", 22, false},
+		{"other revision", "dynamic/dependabot/dependabot-updates", "dependabot[bot]", "dynamic", "another", 22, false},
+		{"other suite", "dynamic/dependabot/dependabot-updates", "dependabot[bot]", "dynamic", "head", 44, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("/repos/owner/repo/commits/head/check-runs", func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, `{"check_runs":[{"name":"ci","status":"completed","conclusion":"success"},{"name":"Dependabot","status":"completed","conclusion":"failure","check_suite":{"id":22},"app":{"slug":"github-actions"}}]}`)
+			})
+			mux.HandleFunc("/repos/owner/repo/commits/head/status", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, `{"total_count":0}`) })
+			mux.HandleFunc("/repos/owner/repo/actions/runs", func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, "22", r.URL.Query().Get("check_suite_id"))
+				fmt.Fprintf(w, `{"workflow_runs":[{"path":%q,"actor":{"login":%q},"event":%q,"head_sha":%q,"check_suite_id":%d}]}`, tc.path, tc.actor, tc.event, tc.sha, tc.suite)
+			})
+			server := httptest.NewServer(mux)
+			defer server.Close()
+			base := server.URL + "/"
+			client, err := github.NewClient(github.WithURLs(&base, &base))
+			require.NoError(t, err)
+			l := &pullRequestLanding{client: client, owner: "owner", repo: "repo"}
+			ready, failed, err := l.readChecks(t.Context(), "head")
+			require.NoError(t, err)
+			require.Equal(t, tc.ignore, ready)
+			require.Equal(t, !tc.ignore, len(failed) > 0)
+		})
+	}
+}
+
 func TestReleaseChecksNameTheAppBehindAnUnexpectedFailure(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/repos/owner/repo/commits/head/check-runs", func(w http.ResponseWriter, _ *http.Request) {
