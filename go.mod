@@ -17,7 +17,7 @@ require (
 	github.com/codefly-dev/authority/libraries/fixture-composition/go v0.0.0-20261126210708-4135e4254c09
 	github.com/codefly-dev/authority/libraries/hop/go v0.2.1-0.20261126210708-4135e4254c09
 	github.com/codefly-dev/authority/libraries/solutionhost/go v0.0.0-20261126210708-4135e4254c09
-	github.com/codefly-dev/core v0.19.44
+	github.com/codefly-dev/core v0.20.1
 	github.com/codefly-dev/golor v0.1.3
 	github.com/codefly-dev/llm v0.1.7
 	github.com/codefly-dev/sdk-go/workcontext v0.1.1-0.20261127001411-40b305889836
@@ -182,7 +182,6 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20260805114148-88456608a4f6 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
-	github.com/scagogogo/python-requirements-parser v0.0.0-20250717025652-6ca77234c827 // indirect
 	github.com/sergi/go-diff v1.4.0 // indirect
 	github.com/shoenig/go-m1cpu v0.2.2 // indirect
 	github.com/shopspring/decimal v1.4.0 // indirect

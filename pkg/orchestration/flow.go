@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/codefly-dev/core/runners/gitsource"
+
 	"github.com/codefly-dev/cli/pkg/deployments"
 	"github.com/codefly-dev/cli/pkg/dockerstart"
 	"github.com/codefly-dev/cli/pkg/environments"
@@ -329,7 +331,7 @@ type World struct {
 	gitOnce      sync.Once
 	// gitSourcePrefetch holds the git source mirrors this flow's recipes
 	// declared, fetched the same way (see gitSourcePrefetch).
-	gitSourcePrefetch *gitSourcePrefetch
+	gitSourcePrefetch *gitsource.Prefetch
 
 	// probes holds what this flow has read from a registry (see probeCache).
 	probesMu sync.Mutex
@@ -2844,10 +2846,10 @@ func (world *World) goModules() *goModulePrefetch {
 
 // gitSources is the flow's git source prefetch, created once, for the same
 // reason as goModules.
-func (world *World) gitSources() *gitSourcePrefetch {
+func (world *World) gitSources() *gitsource.Prefetch {
 	world.gitOnce.Do(func() {
 		if world.gitSourcePrefetch == nil {
-			world.gitSourcePrefetch = newGitSourcePrefetch()
+			world.gitSourcePrefetch = gitsource.New("")
 		}
 	})
 	return world.gitSourcePrefetch
