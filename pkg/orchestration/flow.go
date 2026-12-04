@@ -247,6 +247,9 @@ type RuntimeStartAttempt struct {
 }
 
 type World struct {
+	// serviceExitRecovery names the service this run may recover once.
+	serviceExitRecovery string
+
 	// Explicit disposable output policy, shared by all origin/dependency builders.
 	disposableImageScope string
 
@@ -2523,6 +2526,16 @@ func (flow *Flow) WithDeploymentDestination(destination func(*resources.Module, 
 // against the environment's declared cluster (`--validate-cluster`).
 func (flow *Flow) WithClusterValidation(validate bool) {
 	flow.world.ValidateCluster = validate
+}
+
+// WithServiceExitRecovery allows one unexpected workload exit on the named
+// service in this run. A failed startup or an unreachable agent stays fatal.
+func (flow *Flow) WithServiceExitRecovery(unique string) error {
+	if _, err := flow.ServiceFromUnique(unique); err != nil {
+		return fmt.Errorf("select service for exit recovery: %w", err)
+	}
+	flow.world.serviceExitRecovery = unique
+	return nil
 }
 
 func (flow *Flow) WithStandAlone(alone bool) {

@@ -982,6 +982,11 @@ func newRunFlow(ctx context.Context, workspace *resources.Workspace, module *res
 		cli.Info("generated %s, as environment %s's service-secrets declare (values never printed)", strings.Join(generated, ", "), env.Name)
 	}
 
+	if recoverServiceOnce != "" {
+		if err = flow.WithServiceExitRecovery(recoverServiceOnce); err != nil {
+			return nil, w.Wrap(err)
+		}
+	}
 	flow.WithOutputSink(cli.NewOutputSink())
 	flow.WithLoadOnly(loadOnly)
 	flow.WithInitOnly(initOnly)
@@ -1197,6 +1202,7 @@ func init() {
 	ServiceCmd.Flags().BoolVar(&standAlone, "stand-alone", false, "Begin service as standalone, i.e. without its dependencies")
 	ServiceCmd.Flags().StringVar(&servicePath, "service-path", "", "Path to the service")
 	ServiceCmd.Flags().StringVar(&outputEnv, "output-env", "", "Write one service's full SDK/runtime environment to an owner-only file")
+	ServiceCmd.Flags().StringVar(&recoverServiceOnce, "recover-service-once", "", "Restart the named module/service once if its workload exits after startup")
 	ServiceCmd.Flags().StringVar(&outputEnvService, "output-env-service", "", "Service whose runtime environment to export (module/service; defaults to the root service)")
 	ServiceCmd.Flags().BoolVar(&excludeRoot, "exclude-root", false, "Exclude root service (the first one named; services named after it still start)")
 	ServiceCmd.Flags().BoolVar(&initOnly, "init-only", false, "Initialize service only, i.e. without running it")
