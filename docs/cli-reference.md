@@ -54,6 +54,7 @@ Subcommands:
 - [`codefly delete`](#codefly-delete)
 - [`codefly delivery`](#codefly-delivery)
 - [`codefly deploy`](#codefly-deploy)
+- [`codefly dev`](#codefly-dev)
 - [`codefly doctor`](#codefly-doctor)
 - [`codefly endpoint`](#codefly-endpoint)
 - [`codefly environment`](#codefly-environment)
@@ -2642,6 +2643,56 @@ Flags:
       --values stringToString   Values passed to the solution executor's render (key=value) (default [])
 ```
 
+## `codefly dev`
+
+Work on the repositories of a composition together
+
+```
+codefly dev <subcommand>
+```
+
+Subcommands:
+
+- [`codefly dev gather`](#codefly-dev-gather)
+- [`codefly dev push`](#codefly-dev-push)
+- [`codefly dev status`](#codefly-dev-status)
+
+## `codefly dev gather`
+
+Gather editable source checkouts at the composition's pins
+
+```
+codefly dev gather FOLDER
+```
+
+Flags:
+
+```
+      --workspace string   Directory containing workspace.codefly.yaml (default ".")
+```
+
+## `codefly dev push`
+
+Push committed changes to their owning repositories
+
+```
+codefly dev push [flags]
+```
+
+Flags:
+
+```
+      --branch string   Destination branch in each changed repository
+```
+
+## `codefly dev status`
+
+Show changes across gathered repositories
+
+```
+codefly dev status [flags]
+```
+
 ## `codefly doctor`
 
 Diagnose local prerequisites and workspace configuration problems
@@ -4867,6 +4918,7 @@ Subcommands:
 - [`codefly run cluster`](#codefly-run-cluster)
 - [`codefly run command`](#codefly-run-command)
 - [`codefly run job`](#codefly-run-job)
+- [`codefly run playground`](#codefly-run-playground)
 - [`codefly run service`](#codefly-run-service)
 - [`codefly run solution`](#codefly-run-solution)
 - [`codefly run workspace`](#codefly-run-workspace)
@@ -4973,6 +5025,22 @@ Flags:
 ```
       --module string                Module name
       --with-services[=true|false]   Start service dependencies before running job
+```
+
+## `codefly run playground`
+
+Prepare and start the playground declared in playground.codefly.yaml
+
+```
+codefly run playground [-- RUN_SERVICE_FLAGS...]
+```
+
+Flags:
+
+```
+      --bindings-only[=true|false]   Generate runnable bindings and exit
+      --headless[=true|false]        Start the service run in headless mode
+      --naming-scope string          Isolate the playground's local run
 ```
 
 ## `codefly run service`

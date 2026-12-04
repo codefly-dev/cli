@@ -6018,3 +6018,36 @@ Checks reuse the release resolver, deduplicate identical selections per invocati
 and have a 30-second discovery/admission deadline after workspace loading. A local
 fallback cannot establish freshness. Available releases are advisory candidates;
 auto additionally checks their downloadable binaries and live protocol before writing.
+
+### Editable development folders
+
+From a composition directory, run `codefly dev gather ../development` with a
+new destination outside the source repository. Use `--workspace DIR` to select
+a nested composition, such as `solutions/notes/playground`. Gather starts from
+the committed revision of the source checkout and prints the gathered workspace
+directory. Repeating the command for that revision reuses the folder. If the
+source has advanced, gather reports both commits before cloning. Review local
+work with `codefly dev status` in the original folder and choose a new
+destination to gather the new revision. Each distinct repository and revision has its own editable checkout.
+Imported workspaces resolve inside the folder and a machine-local overlay
+selects module subdirectories. Use the composition's normal run or Make target
+from its usual location in the gathered tree.
+
+Run `codefly dev status` anywhere inside the folder to see each checkout's
+origin, base revision, current commit, and working changes. Commit edits in the
+repositories that own them, then use `codefly dev push --branch feature/my-work`
+to push the committed changes. Git enforces fast-forward pushes. The output
+reports each successful repository separately if another push fails. Release
+and consumer pin updates follow the repositories' usual workflows.
+
+### Run a solution playground
+
+From the solution directory, use `codefly run playground`. The
+`playground.codefly.yaml` beside the solution selects its workspace,
+environment, service roots, dependency exclusions, and frontend preparation.
+Codefly generates runnable bindings inside that workspace, installs each
+declared frontend's locked dependencies, runs its named npm scripts in order,
+checks its declared artifact, and starts the selected services.
+Use `--naming-scope NAME` for concurrent runs, `--headless` for unattended
+runs, and `--` before additional run-service flags. Use `--bindings-only`
+to refresh bindings without launching the playground.

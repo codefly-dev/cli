@@ -3,6 +3,8 @@ package composition
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/codefly-dev/core/localsource"
@@ -39,6 +41,20 @@ func ResolveWorkspaceReference(ctx context.Context, ref *resources.WorkspaceRefe
 	}
 	if selection != nil {
 		return ref.SelectedDirectory(selection)
+	}
+	if declaration := resources.DeclaringWorkspaceDir(ctx); declaration != "" {
+		root, folder, recordErr := readDevFolder(declaration)
+		if recordErr != nil && !os.IsNotExist(recordErr) {
+			return "", recordErr
+		}
+		if folder != nil {
+			if rel, ok := folder.Imports[devImportKey(ref)]; ok {
+				if !filepath.IsLocal(rel) {
+					return "", fmt.Errorf("invalid gathered workspace path %q", rel)
+				}
+				return filepath.Join(root, rel), nil
+			}
+		}
 	}
 	cacheRoot, err := pinnedModuleCacheRoot()
 	if err != nil {

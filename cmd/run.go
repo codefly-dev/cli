@@ -14,6 +14,8 @@ var RunCmd = &cobra.Command{
 func init() {
 	RunCmd.AddCommand(run.ServiceCmd)
 	RunCmd.AddCommand(run.WorkspaceCmd)
+	RunCmd.AddCommand(run.PlaygroundCmd())
+
 	RunCmd.AddCommand(run.SolutionCmd)
 	RunCmd.AddCommand(run.JobCmd)
 	RunCmd.AddCommand(run.CommandCmd)

@@ -11,6 +11,7 @@ import (
 	"github.com/codefly-dev/cli/cmd/common"
 	compositioncmd "github.com/codefly-dev/cli/cmd/composition"
 	configcmd "github.com/codefly-dev/cli/cmd/config"
+	"github.com/codefly-dev/cli/cmd/dev"
 	"github.com/codefly-dev/cli/cmd/endpoint"
 	"github.com/codefly-dev/cli/cmd/environment"
 	providercmd "github.com/codefly-dev/cli/cmd/provider"
@@ -299,6 +300,7 @@ func init() {
 	// New, Add, Update and Sync
 	RootCmd.AddCommand(InitCmd)
 	RootCmd.AddCommand(AddCmd)
+	RootCmd.AddCommand(dev.Command())
 	RootCmd.AddCommand(OverrideCmd)
 	RootCmd.AddCommand(UpdateCmd)
 	RootCmd.AddCommand(SyncCmd)

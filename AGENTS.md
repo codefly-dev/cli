@@ -79,6 +79,26 @@ before the code exists: you cannot name the one responsibility the change adds,
 and it is growing to make the end goal pass rather than to put a behaviour
 where it belongs. Wanting it to work licenses no means to get there.
 
+## Working on a composition across repositories
+
+Use the CLI built from this change or a release that lists `codefly dev gather --help`.
+Select the directory containing the `workspace.codefly.yaml` you intend to run.
+Run `codefly dev gather DESTINATION --workspace WORKSPACE` with a new folder
+outside the source repository. Gather starts from committed source. Use the
+printed workspace path to locate the gathered checkout and edit files there.
+
+For a solution playground, gather its playground workspace and run
+`codefly run playground` from the gathered solution directory containing
+`playground.codefly.yaml`. Keep Make aliases for this workflow to one Codefly
+invocation. From anywhere in the gathered folder, use `codefly dev status`,
+commit in each owning repository, then use `codefly dev push --branch NAME`
+when the task calls for a push. Consumer pin changes belong to the composition
+that selects that dependency.
+
+See [editable development folders](docs/commands.md#editable-development-folders)
+and [playground launch](docs/commands.md#run-a-solution-playground). The focused
+regression checks are `go test ./pkg/composition ./cmd/run -run 'TestDevFolder|TestPlaygroundPrepares'`.
+
 ## How-To Index
 
 Task-oriented procedures. Each links to a full runbook under `docs/runbooks/` and is also

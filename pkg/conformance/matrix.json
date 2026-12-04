@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "cli": "source",
-  "core": "v0.19.43",
+  "core": "v0.19.44",
   "rows": [
     {
       "id": "linux-amd64-source",
