@@ -2,6 +2,7 @@ package orchestration
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
@@ -138,6 +139,12 @@ func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev
 	if err != nil {
 		return nil, err
 	}
+	named := map[string]string{}
+	if node, ok := managed.Carried[environments.ManagedNamedPrincipalsKey]; ok {
+		if err := node.Decode(&named); err != nil || len(named) == 0 {
+			return nil, fmt.Errorf("%s: named-principals requires a nonempty mapping of runtime identity names to principals", unique)
+		}
+	}
 	carried := make([]string, 0, len(managedCarriedKeys))
 	for key := range managedCarriedKeys {
 		carried = append(carried, key)
@@ -157,10 +164,16 @@ func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev
 		if managedCarriedKeys[key] == managedLoginModeKey && len(readers) > 0 {
 			text = managedScopedLoginMode
 		}
+		if managedCarriedKeys[key] == managedLoginModeKey && len(named) > 0 {
+			text = "external-identity-named"
+		}
 		information.ConfigurationValues = append(information.ConfigurationValues, &basev1.ConfigurationValue{Key: managedCarriedKeys[key], Value: text})
 	}
 	if len(readers) > 0 && values[managedLoginModeKey] != managedAuthModeValue {
 		return nil, fmt.Errorf("environment %q managed service %s names %s but its auth-mode is %q: read-only principals are logins the cloud issues, so they need auth-mode %s", env.Name, unique, managedReadOnlyKey, values[managedLoginModeKey], managedAuthModeValue)
+	}
+	if len(named) > 0 && values[managedLoginModeKey] != managedAuthModeValue {
+		return nil, fmt.Errorf("%s: named-principals requires external-identity authentication", unique)
 	}
 	if values[managedLoginModeKey] == managedAuthModeValue {
 		owner := env.WorkloadIdentityFor(identity.Module, identity.Name)
@@ -179,6 +192,21 @@ func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev
 			if !slices.Contains(principals, reader) {
 				principals = append(principals, reader)
 			}
+		}
+		if len(named) > 0 {
+			seen := map[string]bool{}
+			for name, principal := range named {
+				if strings.TrimSpace(name) != name || name == "" || strings.TrimSpace(principal) != principal || principal == "" || strings.Contains(principal, ",") ||
+					principal == owner.Principal || slices.Contains(principals, principal) || seen[principal] {
+					return nil, fmt.Errorf("%s: invalid or overlapping named principal for %q", unique, name)
+				}
+				seen[principal] = true
+			}
+			encoded, err := json.Marshal(named)
+			if err != nil {
+				return nil, err
+			}
+			information.ConfigurationValues = append(information.ConfigurationValues, &basev1.ConfigurationValue{Key: environments.ManagedNamedPrincipalsKey, Value: string(encoded)})
 		}
 		sort.Strings(principals)
 		information.ConfigurationValues = append(information.ConfigurationValues,

@@ -321,3 +321,26 @@ func TestAStoreServerAgentIsKnownByItsReferenceNotItsName(t *testing.T) {
 		require.True(t, deploysAStoreServer(&resources.Agent{Kind: resources.ServiceAgent, Publisher: "codefly.dev", Name: "postgres", Version: version}), version)
 	}
 }
+
+func TestNamedPrincipalIsSeparateFromRuntimeWriters(t *testing.T) {
+	world := storeWorkspace(t)
+	world.Env = managedStoreEnvironment()
+	entry := world.Env.ManagedServices["records/store"]
+	var node yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte("control-plane: control@example.com"), &node))
+	entry.Carried[environments.ManagedNamedPrincipalsKey] = resources.YAMLValue{Node: *node.Content[0]}
+	store := &resources.ServiceIdentity{Module: "records", Name: "store"}
+	result, err := withEnvironmentServiceDeclaration(t.Context(), nil, store, postgresAgent(), world)
+	require.NoError(t, err)
+	values := declarationValues(t, result, ManagedServiceInformation)
+	require.Equal(t, "external-identity-named", values["login-mode"])
+	require.JSONEq(t, `{"control-plane":"control@example.com"}`, values["named-principals"])
+	require.NotContains(t, values["runtime-principals"], "control@example.com")
+	for _, collision := range []string{values["owner-principal"], values["runtime-principals"]} {
+		require.NoError(t, yaml.Unmarshal([]byte("control-plane: "+collision), &node))
+		entry.Carried[environments.ManagedNamedPrincipalsKey] = resources.YAMLValue{Node: *node.Content[0]}
+		_, err := withEnvironmentServiceDeclaration(t.Context(), nil, store, postgresAgent(), world)
+		require.ErrorContains(t, err, "overlapping named principal")
+	}
+
+}
