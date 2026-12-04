@@ -51,11 +51,14 @@ var CarriedEnvironmentKeys = []string{"key-service"}
 //   - read-only-principals: with auth-mode external-identity, a list of the
 //     login principals that reach the store and may only read it; the store's
 //     agent makes them members of its runtime-read-only-roles.
-var CarriedManagedServiceKeys = []string{"auth-mode", "egress-namespace", "instance-connection-name", ManagedReadOnlyPrincipalsKey}
+var CarriedManagedServiceKeys = []string{"auth-mode", "egress-namespace", "instance-connection-name", ManagedReadOnlyPrincipalsKey, ManagedNamedPrincipalsKey}
 
 // ManagedReadOnlyPrincipalsKey is the carried managed-services key naming the
 // store's read-only login principals.
 const ManagedReadOnlyPrincipalsKey = "read-only-principals"
+
+// ManagedNamedPrincipalsKey maps store-declared runtime identity names to cloud logins.
+const ManagedNamedPrincipalsKey = "named-principals"
 
 // MarshalJSON writes each carried value as the plain JSON value it spells
 // (`"key-service": "kms"`), never the YAML node that holds it, so a JSON

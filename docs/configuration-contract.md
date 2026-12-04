@@ -229,6 +229,7 @@ none of them.
 | `managed-services.<svc>` | `egress-namespace` | For an in-cluster managed dependency, the namespace the caller's egress policy selects on. |
 | `managed-services.<svc>` | `instance-connection-name` | The `project:region:instance` coordinate a Cloud SQL instance is addressed by, which is not a DNS name. |
 | `managed-services.<svc>` | `read-only-principals` | With `auth-mode: external-identity`: a list of login principals that reach the store and may only read it. The store's agent makes them members of its `runtime-read-only-roles`. |
+| `managed-services.<svc>` | `named-principals` | With external identity authentication, maps each store-declared runtime login name to its dedicated cloud principal. Each principal must be distinct from the schema owner, readers, writers and other named logins. |
 
 ```yaml
 environments:
@@ -255,11 +256,12 @@ projected into any workload:
 
 | Information | Key | Value |
 | --- | --- | --- |
-| `managed-service` | `login-mode` | the entry's `auth-mode`, verbatim; `external-identity-scoped` when the entry names `read-only-principals` |
+| `managed-service` | `login-mode` | the entry's `auth-mode`, verbatim; `external-identity-scoped` when the entry names `read-only-principals`; `external-identity-named` when it names any dedicated logins |
 | `managed-service` | `instance` | the entry's `instance-connection-name`, verbatim |
 | `managed-service` | `owner-principal` | with `auth-mode: external-identity`: the `service-identity` principal declared for the managed service itself, which its bootstrap Job logs in as |
 | `managed-service` | `runtime-principals` | with `auth-mode: external-identity`: the identities of the services of this render that depend on it at run time (their own `service-identity`, or the entry's `identity`), comma-separated and sorted, plus the entry's `read-only-principals` |
 | `managed-service` | `read-only-principals` | only when the entry names them: those principals, comma-separated and sorted |
+| `managed-service` | `named-principals` | JSON object mapping login names to cloud principals. The agent must support the named login mode and apply the roles declared by the store. |
 | `in-cluster-service` | — | the environment lists the service in `in-cluster-services` |
 
 The keys are the agent's spellings, not the entry's, because `auth-mode` and
