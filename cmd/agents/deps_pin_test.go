@@ -190,3 +190,41 @@ func TestVerifyTidyRejectsStaleSum(t *testing.T) {
 	writePinFixture(t, filepath.Join(dir, "go.sum"), "example.test/stale v0.0.1 h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n")
 	require.ErrorContains(t, verifyTidy(ctx, dir, "."), "the agent module is not tidy")
 }
+
+// A release commits whatever the pin leaves in the checkout. The standalone
+// build of a module that is a single main package — the shape of base/code,
+// whose module is named codefly-base — used to write that executable into the
+// module directory, and service-go's release commit carried a 39 MB
+// base/code/codefly-base. A pin that changes nothing must leave the tree
+// exactly as it found it.
+func TestPinOfASingleMainPackageLeavesTheTreeClean(t *testing.T) {
+	proxy := t.TempDir()
+	publishPinFixture(t, proxy, coreModule, "v0.0.1", "module "+coreModule+"\ngo 1.23\n", "package core\nfunc Value() int { return 42 }\n")
+	t.Setenv("GOPROXY", (&url.URL{Scheme: "file", Path: filepath.ToSlash(proxy)}).String())
+	t.Setenv("GOPRIVATE", "")
+	t.Setenv("GONOPROXY", "none")
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	root := t.TempDir()
+	t.Cleanup(func() { require.NoError(t, runGo(context.Background(), root, "clean", "-modcache")) })
+	base := filepath.Join(root, "base", "code")
+	program := "package main\nimport core \"" + coreModule + "\"\nfunc main() { println(core.Value()) }\n"
+	for dir, module := range map[string]string{root: "example.test/agent", base: "codefly-base"} {
+		writePinFixture(t, filepath.Join(dir, "go.mod"), "module "+module+"\ngo 1.23\nrequire "+coreModule+" v0.0.1\n")
+		writePinFixture(t, filepath.Join(dir, "main.go"), program)
+	}
+	ctx, done := common.NewContext()
+	defer done()
+	for _, dir := range []string{root, base} {
+		require.NoError(t, runGo(ctx, dir, "mod", "tidy"))
+	}
+	gitInRepo(t, root, "init", "-q")
+	gitInRepo(t, root, "add", "-A")
+	gitInRepo(t, root, "commit", "-q", "-m", "seed")
+
+	require.NoError(t, pinCore(ctx, root, "v0.0.1"))
+	require.Empty(t, gitInRepo(t, root, "status", "--porcelain", "--untracked-files=all", "--ignored"),
+		"the pin's standalone build left output in the checkout")
+}
