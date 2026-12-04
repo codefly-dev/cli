@@ -171,6 +171,13 @@ func TestTheCommandFailsOnAViolationAndOnAnIncompleteCheck(t *testing.T) {
 	otherLanguage.Languages = []string{"rust"}
 	otherLanguage.Files = []*basev1.SemanticFile{{Path: "src/lib.rs", Language: "rust"}}
 	unknownLanguage := &basev1.SemanticIndex{State: degraded}
+	// What module-document-store and module-platform-host carry beside their
+	// code: data, fixtures, stubs and SQL hold nothing a go or python clause
+	// could match in, whatever the index says about them.
+	dataBeside := clean(degraded)
+	for _, path := range []string{"testdata/in.txt", "testdata/out.golden", "migrations/0001.sql", "pkg/__init__.pyi", "pkg/py.typed", ".env.example", "testdata/t.xlsx", "testdata/e.jsonl", "testdata/l.docx", "Dockerfile"} {
+		dataBeside.Issues = append(dataBeside.Issues, &basev1.SemanticIssue{Code: "unsupported_source", Path: path, Message: "file format has no semantic analyzer and is not classified as data"})
+	}
 	unreadFile := &basev1.SemanticIndex{
 		State: degraded, Languages: otherLanguage.Languages, Files: otherLanguage.Files,
 		Issues: []*basev1.SemanticIssue{{Path: "unread.go", Message: "file too large"}},
@@ -190,6 +197,7 @@ func TestTheCommandFailsOnAViolationAndOnAnIncompleteCheck(t *testing.T) {
 		"incomplete without language information fails":   {contract, unknownLanguage, "could not be checked completely", "incomplete: the semantic index is"},
 		"a missing file may be in a different language":   {contract, unreadFile, "could not be checked completely", "unread.go: file too large"},
 		"incomplete with nothing detectable there passes": {contract, otherLanguage, "", "0 checkable here"},
+		"data and fixtures beside the code pass":          {contract, dataBeside, "", "no usage rule violated"},
 		"incomplete with no contract at all passes":       {nil, clean(degraded), "", "no agent it consumes publishes a usage contract"},
 	} {
 		report, err := Check("backend/api", c.sources, c.index)
