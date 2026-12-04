@@ -3,6 +3,8 @@ package usagelint
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -220,5 +222,65 @@ func TestTheCommandFailsOnAViolationAndOnAnIncompleteCheck(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A consumer that imports the owner's library under another name still calls
+// it, and a local value that only shares the library's name does not. The
+// index carries the file's import bindings, so Check matches a call by what
+// it resolves to, not by how it is spelled: each aliased call below is
+// reported, and sql.Open on a value named sql is not.
+func TestCheckResolvesCallsThroughTheFilesImportBindings(t *testing.T) {
+	local := basev1.SemanticImportBindingKind_SEMANTIC_IMPORT_BINDING_KIND_LOCAL
+	at := func(path string, line int32) *basev1.SemanticLocation {
+		return &basev1.SemanticLocation{Path: path, StartLine: line, StartColumn: 9}
+	}
+	use := func(name, path string, line int32) *basev1.SemanticUse {
+		return &basev1.SemanticUse{Name: name, Location: at(path, line)}
+	}
+	index := &basev1.SemanticIndex{
+		State:              basev1.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE,
+		FileCallsProjected: true,
+		Languages:          []string{"go", "python"},
+		Files: []*basev1.SemanticFile{
+			// import db "database/sql"; db.Open(...)
+			{Path: "store/aliased.go", Language: "go", Imports: []string{"database/sql"}, ImportBindingsProjected: true,
+				ImportBindings: []*basev1.SemanticImportBinding{{Kind: local, Local: "db", Path: "database/sql"}}},
+			// import db "database/sql"; sql := pool(); sql.Open(...): a
+			// spelling guess reports the value's method as the library's.
+			{Path: "store/value.go", Language: "go", Imports: []string{"database/sql"}, ImportBindingsProjected: true,
+				ImportBindings: []*basev1.SemanticImportBinding{{Kind: local, Local: "db", Path: "database/sql"}}},
+			// import psycopg as pg; from psycopg import connect as dial
+			{Path: "store/aliased.py", Language: "python", Imports: []string{"psycopg"}, ImportBindingsProjected: true,
+				ImportBindings: []*basev1.SemanticImportBinding{
+					{Kind: local, Local: "pg", Path: "psycopg"},
+					{Kind: local, Local: "dial", Path: "psycopg", Member: "connect"},
+				}},
+		},
+		Symbols: []*basev1.SemanticSymbol{
+			{Name: "Open", Location: at("store/aliased.go", 8), Calls: []*basev1.SemanticUse{use("db.Open", "store/aliased.go", 12)}},
+			{Name: "Reopen", Location: at("store/value.go", 8), Calls: []*basev1.SemanticUse{use("sql.Open", "store/value.go", 14)}},
+			{Name: "open", Location: at("store/aliased.py", 4), Calls: []*basev1.SemanticUse{
+				use("pg.connect", "store/aliased.py", 5),
+				use("dial", "store/aliased.py", 6),
+			}},
+		},
+	}
+	sources := []Source{{Owner: "codefly.dev/store:1.5.0", Through: "dependency backend/store", Document: advertised(t)}}
+	report, err := Check("backend/api", sources, index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, finding := range report.Findings {
+		got = append(got, fmt.Sprintf("%s:%d %s %s", finding.Path, finding.Line, finding.RuleID, finding.Symbol))
+	}
+	want := []string{
+		"store/aliased.go:12 STORE-CONN-001 database/sql.Open",
+		"store/aliased.py:5 STORE-CONN-001 psycopg.connect",
+		"store/aliased.py:6 STORE-CONN-001 psycopg.connect",
+	}
+	if !slices.Equal(got, want) || report.Errors != len(want) || len(report.Incomplete) != 0 {
+		t.Fatalf("findings %q, want %q (report %+v)", got, want, report)
 	}
 }
