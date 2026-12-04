@@ -66,35 +66,22 @@ type Report struct {
 	Service string `json:"service"`
 	// Owners are the contracts checked, in the order they were gathered.
 	Owners []Owner `json:"owners"`
-	// Incomplete says what the plugin could not read: a source file it failed
-	// to inspect, or a kind of place its analyzer does not project. While it
-	// is set, finding nothing is not a clean bill, and Unverified says
-	// whether that fails the check.
+	// Incomplete says what the plugin could not read that a rule here could
+	// have matched in: a source file in a language a detect clause names, or
+	// a kind of place its analyzer does not project. Data, fixtures and code
+	// in a language no clause names are never in it. While it is set,
+	// finding nothing is not a clean bill.
 	Incomplete []string  `json:"incomplete,omitempty"`
 	Findings   []Finding `json:"findings"`
 	Errors     int       `json:"errors"`
 	Warnings   int       `json:"warnings"`
-
-	unknownLanguageCoverage bool
 }
 
 // Unverified is whether the check could not vouch for the service: something
-// went unread, and a rule here has a detect clause that could have matched
-// in it. A service whose contracts detect nothing in its languages loses
-// nothing to an incomplete index, so it is not failed for one.
+// a rule's detect clause could have matched in went unread. Which unread
+// file matters to which rule is core's decision (usagecontract.Unread).
 func (report *Report) Unverified() bool {
-	if report.unknownLanguageCoverage {
-		return true
-	}
-	if len(report.Incomplete) == 0 {
-		return false
-	}
-	for _, owner := range report.Owners {
-		if owner.Detectable > 0 {
-			return true
-		}
-	}
-	return false
+	return len(report.Incomplete) > 0
 }
 
 // Check matches every contract against one semantic index. A contract its
@@ -106,19 +93,6 @@ func Check(service string, sources []Source, index *basev1.SemanticIndex) (*Repo
 		return report, nil
 	}
 	languages := index.GetLanguages()
-	unknownLanguage := false
-	if index.GetState() != basev1.SemanticIndexState_SEMANTIC_INDEX_STATE_COMPLETE {
-		unknownLanguage = len(languages) == 0
-		report.Incomplete = append(report.Incomplete, fmt.Sprintf("the semantic index is %s", index.GetState()))
-		for _, issue := range index.GetIssues() {
-			report.Incomplete = append(report.Incomplete, fmt.Sprintf("%s: %s", issue.GetPath(), issue.GetMessage()))
-			if !slices.ContainsFunc(index.GetFiles(), func(file *basev1.SemanticFile) bool {
-				return file.GetPath() == issue.GetPath() && file.GetLanguage() != ""
-			}) {
-				unknownLanguage = true
-			}
-		}
-	}
 	for _, source := range sources {
 		contract, err := usagecontract.Parse([]byte(source.Document))
 		if err != nil {
@@ -127,9 +101,6 @@ func Check(service string, sources []Source, index *basev1.SemanticIndex) (*Repo
 		owner := Owner{Owner: source.Owner, Through: source.Through, Rules: len(contract.Rules)}
 		for i := range contract.Rules {
 			rule := &contract.Rules[i]
-			if unknownLanguage && len(rule.Detect) > 0 {
-				report.unknownLanguageCoverage = true
-			}
 			for _, language := range languages {
 				if rule.Detects(language) != nil {
 					owner.Detectable++
@@ -138,8 +109,9 @@ func Check(service string, sources []Source, index *basev1.SemanticIndex) (*Repo
 			}
 		}
 		report.Owners = append(report.Owners, owner)
-		// What this index left unread for this contract is the same sentence
-		// whichever owner asks, so it is reported once.
+		// What this index left unread for this contract: only what one of
+		// its detect clauses could have matched in. The same sentence from
+		// two owners is reported once.
 		for _, gap := range contract.Unread(index) {
 			if !slices.Contains(report.Incomplete, gap) {
 				report.Incomplete = append(report.Incomplete, gap)
