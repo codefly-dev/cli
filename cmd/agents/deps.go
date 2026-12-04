@@ -403,7 +403,7 @@ func pinModule(ctx context.Context, agentRoot, dir string, env []string, version
 	}
 	// Verify the standalone (published-core) build — fail loudly if the module
 	// uses an API the pinned version doesn't have.
-	if err := runGoEnv(ctx, dir, env, "build", "./..."); err != nil {
+	if err := buildDiscarded(ctx, dir, env); err != nil {
 		return fmt.Errorf("standalone build of %s against %s@%s FAILED — it likely uses an API not in that version: %w", moduleLabel(label), coreModule, version, err)
 	}
 	got := goModVersion(dir, coreModule)
@@ -687,6 +687,17 @@ func runGoWork(ctx context.Context, root string, args ...string) error {
 		}
 	}
 	return runGoEnv(ctx, root, append(environment, "GOWORK="+filepath.Join(root, "go.work")), args...)
+}
+
+// buildDiscarded compiles every package of the module in dir and keeps none of
+// the output. `go build ./...` writes the executable into dir when the
+// pattern matches a single main package — a base fixture like base/code is
+// exactly that — and the release commit then carried the binary. The go
+// command discards every result written to os.DevNull, whatever the pattern
+// matches; a directory would instead be refused for a module with no main
+// package.
+func buildDiscarded(ctx context.Context, dir string, env []string) error {
+	return runGoEnv(ctx, dir, env, "build", "-o", os.DevNull, "./...")
 }
 
 func runGoEnv(ctx context.Context, dir string, env []string, args ...string) error {
