@@ -3470,6 +3470,11 @@ emitted is known independently of what the outputs already held: a generation
 that produced no file fails and leaves them untouched, and an unchanged
 regeneration publishes byte-identical content and succeeds.
 --local selects --output/buf.gen.local.yaml, not execution on the host.
+buf dependencies resolve from the committed buf.lock beside buf.yaml, so a new
+release of a dependency never changes the output. --update-deps moves every
+dependency to its newest commit and rewrites buf.lock; a tree that declares
+dependencies but has no buf.lock gets one written, to commit. A buf.lock that
+does not pin a declared dependency is an error.
 Go, gRPC, Connect, gateway, OpenAPI and TypeScript
 outputs, then goimports over every Go output the template declares. Nothing
 runs on the host but Docker, and the plugins and the formatter are the image's,
@@ -3487,11 +3492,12 @@ codefly generate proto [flags]
 Flags:
 
 ```
-      --local[=true|false]   select --output/buf.gen.local.yaml; plugins still run inside the pinned companion
-      --output string        path to output directory with buf.gen.yaml (required)
-      --path strings         limit generation to a proto-relative path (repeatable)
-      --proto string         path to proto source directory (required)
-      --template string      generation template, relative to --output or absolute; runs in its own directory
+      --local[=true|false]         select --output/buf.gen.local.yaml; plugins still run inside the pinned companion
+      --output string              path to output directory with buf.gen.yaml (required)
+      --path strings               limit generation to a proto-relative path (repeatable)
+      --proto string               path to proto source directory (required)
+      --template string            generation template, relative to --output or absolute; runs in its own directory
+      --update-deps[=true|false]   resolve buf dependencies to their newest commits and rewrite buf.lock; without it generation uses the committed buf.lock
 ```
 
 ## `codefly generate runnable-bindings`

@@ -394,6 +394,7 @@ func localProtoEntry(t *testing.T, content string) generators.ContractEntry {
 	if err := os.WriteFile(filepath.Join(protoDir, "buf.yaml"), []byte(bufYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	writeTestBufLock(t, protoDir, "googleapis-protovalidate.v1.lock")
 	if err := os.WriteFile(filepath.Join(protoDir, "accounts", "v1", "accounts.proto"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -460,6 +461,7 @@ lint:
 	if err := os.WriteFile(filepath.Join(moduleDir, "proto", "buf.yaml"), []byte(bufYAML), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	writeTestBufLock(t, filepath.Join(moduleDir, "proto"), "googleapis-protovalidate.v1.lock")
 	accounts := `syntax = "proto3";
 
 package accounts.v1;

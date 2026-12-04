@@ -29,6 +29,7 @@ func writeTwoServicesContractsFixture(t *testing.T) string {
 	moduleDir := t.TempDir()
 	protoDir := filepath.Join(moduleDir, "proto")
 	writeTestFile(t, filepath.Join(protoDir, "buf.yaml"), "version: v1\ndeps:\n  - buf.build/googleapis/googleapis\n")
+	writeTestBufLock(t, protoDir, "googleapis.v1.lock")
 	writeTestFile(t, filepath.Join(protoDir, "acme", "v1", "common.proto"), `syntax = "proto3";
 
 package acme.v1;
