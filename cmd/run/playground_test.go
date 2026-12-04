@@ -14,7 +14,7 @@ func TestPlaygroundPreparesAndRunsInDeclaredDirectories(t *testing.T) {
 	for _, dir := range []string{"playground", "web"} {
 		require.NoError(t, os.Mkdir(dir, 0755))
 	}
-	require.NoError(t, os.WriteFile("playground.codefly.yaml", []byte("workspace: playground\nenvironment: local\nservices: [authority/edge, wiki/web]\nfrontends: [{directory: web, scripts: [build], artifact: bundle}]\n"), 0644))
+	require.NoError(t, os.WriteFile("playground.codefly.yaml", []byte("workspace: playground\nenvironment: local\nservices: [authority/edge, notes/web]\nfrontends: [{directory: web, scripts: [build], artifact: bundle}]\n"), 0644))
 	t.Setenv("TRACE", filepath.Join(root, "trace"))
 	t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for _, name := range []string{"codefly", "npm"} {
@@ -31,5 +31,5 @@ func TestPlaygroundPreparesAndRunsInDeclaredDirectories(t *testing.T) {
 	require.NoError(t, cmd("--naming-scope", "demo", "--", "--headless"))
 	trace, err := os.ReadFile("trace")
 	require.NoError(t, err)
-	require.Equal(t, "playground codefly generate runnable-bindings --env local\nweb npm ci --no-audit --no-fund\nweb npm run -- build\nplayground codefly run service authority/edge wiki/web --env local --naming-scope demo --headless\n", string(trace))
+	require.Equal(t, "playground codefly generate runnable-bindings --env local\nweb npm ci --no-audit --no-fund\nweb npm run -- build\nplayground codefly run service authority/edge notes/web --env local --naming-scope demo --headless\n", string(trace))
 }

@@ -6023,7 +6023,7 @@ auto additionally checks their downloadable binaries and live protocol before wr
 
 From a composition directory, run `codefly dev gather ../development` with a
 new destination outside the source repository. Use `--workspace DIR` to select
-a nested composition, such as `solutions/wiki/playground`. Gather starts from
+a nested composition, such as `solutions/notes/playground`. Gather starts from
 the committed revision of the source checkout and prints the gathered workspace
 directory. Repeating the command for that revision reuses the folder. If the
 source has advanced, gather reports both commits before cloning. Review local
