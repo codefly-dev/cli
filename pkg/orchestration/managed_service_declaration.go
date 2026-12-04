@@ -134,7 +134,7 @@ func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev
 		result.Infos = append(result.Infos, &basev1.ConfigurationInformation{Name: InClusterServiceInformation})
 		return result, nil
 	}
-	information, err := managedInformation(ctx, world, identity, managed)
+	information, err := managedInformation(ctx, world, identity, &managed)
 	if err != nil {
 		return nil, err
 	}
@@ -142,10 +142,10 @@ func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev
 	return result, nil
 }
 
-func managedInformation(ctx context.Context, world *World, identity *resources.ServiceIdentity, managed environments.EnvironmentManagedService) (*basev1.ConfigurationInformation, error) {
+func managedInformation(ctx context.Context, world *World, identity *resources.ServiceIdentity, managed *environments.EnvironmentManagedService) (*basev1.ConfigurationInformation, error) {
 	env, unique := world.Env, identity.Unique()
 	information := &basev1.ConfigurationInformation{Name: ManagedServiceInformation}
-	readers, err := readOnlyPrincipals(env.Name, unique, &managed)
+	readers, err := readOnlyPrincipals(env.Name, unique, managed)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +190,7 @@ func managedInformation(ctx context.Context, world *World, identity *resources.S
 		if owner == nil || strings.TrimSpace(owner.Principal) == "" {
 			return nil, fmt.Errorf("environment %q manages %s as its own identity (auth-mode %s) but declares no service-identity for it: its bootstrap Job would have no principal to log in as", env.Name, unique, managedAuthModeValue)
 		}
-		principals, err := runtimePrincipals(ctx, world, identity, &managed)
+		principals, err := runtimePrincipals(ctx, world, identity, managed)
 		if err != nil {
 			return nil, err
 		}
