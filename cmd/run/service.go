@@ -983,7 +983,7 @@ func newRunFlow(ctx context.Context, workspace *resources.Workspace, module *res
 	}
 
 	if recoverServiceOnce != "" {
-		if err := flow.WithServiceExitRecovery(recoverServiceOnce); err != nil {
+		if err = flow.WithServiceExitRecovery(recoverServiceOnce); err != nil {
 			return nil, w.Wrap(err)
 		}
 	}
