@@ -134,6 +134,16 @@ func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev
 		result.Infos = append(result.Infos, &basev1.ConfigurationInformation{Name: InClusterServiceInformation})
 		return result, nil
 	}
+	information, err := managedInformation(ctx, world, identity, managed)
+	if err != nil {
+		return nil, err
+	}
+	result.Infos = append(result.Infos, information)
+	return result, nil
+}
+
+func managedInformation(ctx context.Context, world *World, identity *resources.ServiceIdentity, managed environments.EnvironmentManagedService) (*basev1.ConfigurationInformation, error) {
+	env, unique := world.Env, identity.Unique()
 	information := &basev1.ConfigurationInformation{Name: ManagedServiceInformation}
 	readers, err := readOnlyPrincipals(env.Name, unique, &managed)
 	if err != nil {
@@ -193,20 +203,8 @@ func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev
 				principals = append(principals, reader)
 			}
 		}
-		if len(named) > 0 {
-			seen := map[string]bool{}
-			for name, principal := range named {
-				if strings.TrimSpace(name) != name || name == "" || strings.TrimSpace(principal) != principal || principal == "" || strings.Contains(principal, ",") ||
-					principal == owner.Principal || slices.Contains(principals, principal) || seen[principal] {
-					return nil, fmt.Errorf("%s: invalid or overlapping named principal for %q", unique, name)
-				}
-				seen[principal] = true
-			}
-			encoded, err := json.Marshal(named)
-			if err != nil {
-				return nil, err
-			}
-			information.ConfigurationValues = append(information.ConfigurationValues, &basev1.ConfigurationValue{Key: environments.ManagedNamedPrincipalsKey, Value: string(encoded)})
+		if err := appendNamedPrincipals(information, unique, owner.Principal, principals, named); err != nil {
+			return nil, err
 		}
 		sort.Strings(principals)
 		information.ConfigurationValues = append(information.ConfigurationValues,
@@ -218,8 +216,26 @@ func withEnvironmentServiceDeclaration(ctx context.Context, configuration *basev
 				&basev1.ConfigurationValue{Key: managedReadOnlyKey, Value: strings.Join(readers, ",")})
 		}
 	}
-	result.Infos = append(result.Infos, information)
-	return result, nil
+	return information, nil
+}
+
+func appendNamedPrincipals(information *basev1.ConfigurationInformation, unique, owner string, principals []string, named map[string]string) error {
+	if len(named) > 0 {
+		seen := map[string]bool{}
+		for name, principal := range named {
+			if strings.TrimSpace(name) != name || name == "" || strings.TrimSpace(principal) != principal || principal == "" || strings.Contains(principal, ",") ||
+				principal == owner || slices.Contains(principals, principal) || seen[principal] {
+				return fmt.Errorf("%s: invalid or overlapping named principal for %q", unique, name)
+			}
+			seen[principal] = true
+		}
+		encoded, err := json.Marshal(named)
+		if err != nil {
+			return err
+		}
+		information.ConfigurationValues = append(information.ConfigurationValues, &basev1.ConfigurationValue{Key: environments.ManagedNamedPrincipalsKey, Value: string(encoded)})
+	}
+	return nil
 }
 
 // readOnlyPrincipals reads the entry's read-only-principals: absent, nil; present,
