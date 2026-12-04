@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/codefly-dev/cli/cmd/dev"
 	"os"
 	"sort"
 	"strings"
@@ -299,6 +300,7 @@ func init() {
 	// New, Add, Update and Sync
 	RootCmd.AddCommand(InitCmd)
 	RootCmd.AddCommand(AddCmd)
+	RootCmd.AddCommand(dev.Command())
 	RootCmd.AddCommand(OverrideCmd)
 	RootCmd.AddCommand(UpdateCmd)
 	RootCmd.AddCommand(SyncCmd)
