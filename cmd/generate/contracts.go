@@ -694,8 +694,8 @@ func printContractLine(endpoint *composition.APIContractEndpoint) {
 
 // buildDescriptorSet runs buf inside the proto companion to compile protoDir
 // into a serialized descriptorpb.FileDescriptorSet, transitive imports
-// included. It works from a temporary copy of protoDir so buf's dependency
-// resolution never mutates the service's committed buf.lock.
+// included. Dependencies resolve from the committed buf.lock, which must pin
+// every dependency buf.yaml declares; nothing updates it.
 func buildDescriptorSet(ctx context.Context, protoDir string) ([]byte, error) {
 	descriptor, _, err := compileProtoDir(ctx, protoDir, false)
 	return descriptor, err
@@ -715,6 +715,9 @@ func ListProtoSources(ctx context.Context, protoDir string) ([]proto.Source, err
 // where buf found it and named by its import path. buf.yaml's modules,
 // includes, excludes and symlinks are buf's to interpret, never this CLI's.
 func compileProtoDir(ctx context.Context, protoDir string, listSources bool) ([]byte, []proto.Source, error) {
+	if err := verifyBufLock(protoDir); err != nil {
+		return nil, nil, err
+	}
 	if !runners.DockerEngineRunning(ctx) {
 		return nil, nil, fmt.Errorf("docker is not running; please start Docker first")
 	}
@@ -751,8 +754,8 @@ func compileProtoDir(ctx context.Context, protoDir string, listSources bool) ([]
 	runner.WithEphemeral()
 	runner.WithMount(tmpDir, "/workspace")
 	runner.WithWorkDir("/workspace")
-	// Run buf as the host user so the descriptor and buf.lock it writes into the
-	// bind-mounted tmp dir are owned by this process, not root. Without this the
+	// Run buf as the host user so the descriptor it writes into the
+	// bind-mounted tmp dir is owned by this process, not root. Without this the
 	// container writes root-owned files that a non-root CI runner cannot read
 	// back or clean up ("permission denied"); the proto companion sets HOME=/tmp
 	// precisely so it runs as an arbitrary UID. Mirrors core's runBuf.
@@ -767,14 +770,9 @@ func compileProtoDir(ctx context.Context, protoDir string, listSources bool) ([]
 		return nil, nil, fmt.Errorf("cannot init runner: %w", err)
 	}
 
-	depProc, err := runner.NewProcess("buf", "dep", "update")
-	if err != nil {
-		return nil, nil, fmt.Errorf("cannot create process: %w", err)
-	}
-	if err = depProc.Run(ctx); err != nil {
-		return nil, nil, fmt.Errorf("cannot update buf dependencies: %w", err)
-	}
-
+	// No `buf dep update`: `buf build` resolves every dependency from the
+	// committed buf.lock (verified above), so the contract is a function of the
+	// sources and their pins, not of the registry's newest commit (#1444).
 	const descriptorFile = ".codefly-contract.binpb"
 	buildProc, err := runner.NewProcess("buf", "build", "--as-file-descriptor-set", "-o", "/workspace/"+descriptorFile)
 	if err != nil {

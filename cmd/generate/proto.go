@@ -48,6 +48,7 @@ var outputDir string
 var protoPaths []string
 var protoTemplate string
 var protoLocal bool
+var protoUpdateDeps bool
 
 // ProtoCmd generates code from local proto files.
 var ProtoCmd = &cobra.Command{
@@ -68,6 +69,11 @@ emitted is known independently of what the outputs already held: a generation
 that produced no file fails and leaves them untouched, and an unchanged
 regeneration publishes byte-identical content and succeeds.
 --local selects --output/buf.gen.local.yaml, not execution on the host.
+buf dependencies resolve from the committed buf.lock beside buf.yaml, so a new
+release of a dependency never changes the output. --update-deps moves every
+dependency to its newest commit and rewrites buf.lock; a tree that declares
+dependencies but has no buf.lock gets one written, to commit. A buf.lock that
+does not pin a declared dependency is an error.
 Go, gRPC, Connect, gateway, OpenAPI and TypeScript
 outputs, then goimports over every Go output the template declares. Nothing
 runs on the host but Docker, and the plugins and the formatter are the image's,
@@ -123,6 +129,10 @@ func generateProtoCode(ctx context.Context, protoDir string, outputDir string) (
 	w.Info("Using proto companion image", wool.Field("image", image.FullName()))
 
 	templatePath, err := resolveProtoTemplate(protoDir, outputDir, protoTemplate, protoLocal)
+	if err != nil {
+		return err
+	}
+	updateDeps, err := protoDependencyUpdate(protoDir, protoUpdateDeps)
 	if err != nil {
 		return err
 	}
@@ -244,16 +254,13 @@ func generateProtoCode(ctx context.Context, protoDir string, outputDir string) (
 		return err
 	}
 
-	w.Info("Updating buf dependencies...")
-
-	// Update buf dependencies
-	proc, err := runner.NewProcess("buf", "dep", "update", containerProto)
-	if err != nil {
-		return w.Wrapf(err, "cannot create process")
-	}
-	err = proc.Run(ctx)
-	if err != nil {
-		return w.Wrapf(err, "cannot update buf dependencies")
+	// buf generate resolves dependencies from the committed buf.lock. The lock
+	// moves only when asked (--update-deps) or when it does not exist yet; see
+	// protoDependencyUpdate.
+	if updateDeps {
+		if err = updateBufLock(ctx, runner, protoDir, containerProto); err != nil {
+			return err
+		}
 	}
 
 	w.Info("Generating proto code...")
@@ -262,7 +269,7 @@ func generateProtoCode(ctx context.Context, protoDir string, outputDir string) (
 	if err != nil {
 		return err
 	}
-	proc, err = runner.NewProcess("buf", args...)
+	proc, err := runner.NewProcess("buf", args...)
 	if err != nil {
 		return w.Wrapf(err, "cannot create process")
 	}
@@ -283,6 +290,27 @@ func generateProtoCode(ctx context.Context, protoDir string, outputDir string) (
 		return w.Wrapf(err, "cannot format generated Go")
 	}
 
+	return nil
+}
+
+// updateBufLock runs `buf dep update` over the companion's view of protoDir,
+// rewriting its buf.lock to the newest commit of every dependency. Only
+// --update-deps, or a tree with no lock yet, reaches it; see
+// protoDependencyUpdate.
+func updateBufLock(ctx context.Context, runner *runners.DockerEnvironment, protoDir, containerProto string) error {
+	lockPath := filepath.Join(protoDir, "buf.lock")
+	if _, err := os.Stat(lockPath); errors.Is(err, os.ErrNotExist) {
+		cli.Info("No buf.lock in %s: resolving buf dependencies and writing it; commit it", protoDir)
+	} else {
+		cli.Info("Updating %s to the newest commit of every buf dependency", lockPath)
+	}
+	proc, err := runner.NewProcess("buf", "dep", "update", containerProto)
+	if err != nil {
+		return fmt.Errorf("cannot create process: %w", err)
+	}
+	if err = proc.Run(ctx); err != nil {
+		return fmt.Errorf("cannot update buf dependencies: %w", err)
+	}
 	return nil
 }
 
@@ -974,6 +1002,7 @@ func init() {
 	ProtoCmd.Flags().StringSliceVar(&protoPaths, "path", nil, "limit generation to a proto-relative path (repeatable)")
 	ProtoCmd.Flags().StringVar(&protoTemplate, "template", "", "generation template, relative to --output or absolute; runs in its own directory")
 	ProtoCmd.Flags().BoolVar(&protoLocal, "local", false, "select --output/buf.gen.local.yaml; plugins still run inside the pinned companion")
+	ProtoCmd.Flags().BoolVar(&protoUpdateDeps, "update-deps", false, "resolve buf dependencies to their newest commits and rewrite buf.lock; without it generation uses the committed buf.lock")
 	_ = ProtoCmd.MarkFlagRequired("proto")
 	_ = ProtoCmd.MarkFlagRequired("output")
 }
