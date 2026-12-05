@@ -1059,7 +1059,10 @@ manages, each with a reason and what to do instead. `codefly lint usage`:
    asked once. External dependencies are provided outside the workspace;
 2. asks the service's language plugin for its semantic index
    (`Code.GetSemanticIndex`). Source inspection also works for services
-   without a runtime listener;
+   without a runtime listener. When the plugin has no Code endpoint or
+   semantic analyzer, the shared source engine inspects the same declared
+   source root. Primitive services are inspected too, including source beside
+   their migrations; other RPC failures and incomplete indexes are not hidden;
 3. reports every place a rule's `detect` clause matches, with the rule's
    reason and its alternative.
 

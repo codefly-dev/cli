@@ -3831,6 +3831,11 @@ manages, each with a reason and what to do instead. This command gathers
 those contracts, asks the service's language plugin for its semantic index,
 and reports every place a rule's detect clause matches.
 
+When the plugin has no Code endpoint or semantic analyzer, the shared source
+engine inspects the same declared source root. Other inspection failures and
+incomplete indexes remain failures; source is never skipped for being managed
+by a primitive agent.
+
 A finding of severity error fails the command. A warning is reported and
 does not. The command also fails when the plugin left source unread, a file
 it could not inspect or a kind of place its analyzer does not project, and a
