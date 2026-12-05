@@ -5,11 +5,14 @@ package generators
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"golang.org/x/mod/modfile"
 
 	semver "github.com/Masterminds/semver/v3"
 	hopv1 "github.com/codefly-dev/authority/libraries/hop/go/gen/authority/hop/v1"
@@ -367,9 +370,17 @@ func stageLanguage(ctx context.Context, lang languages.Language, langDir string,
 	default:
 		return nil, fmt.Errorf("language %s is not supported for client generation", lang)
 	}
+	goBindings := linkedGoBindings()
+	if lang == languages.GO {
+		required, readErr := libraryGoRequirements(langDir)
+		if readErr != nil {
+			return nil, readErr
+		}
+		goBindings = append(goBindings, required...)
+	}
 	for i := range entries {
 		entry := &entries[i]
-		generated, genErr := stageProtobufEntry(ctx, lang, entry, facade)
+		generated, genErr := stageProtobufEntry(ctx, lang, entry, facade, goBindings)
 		if genErr != nil {
 			return nil, fmt.Errorf("entry %s/%s/%s: %w", entry.ModuleName, entry.Endpoint.Service, entry.Endpoint.Endpoint, genErr)
 		}
@@ -433,7 +444,7 @@ func (s *stagedLanguage) apply(goModule, npmPackage, pyPackage string) (generate
 
 // stageProtobufEntry generates one contract entry into a scratch directory of
 // its own, which the caller owns once this returns without error.
-func stageProtobufEntry(ctx context.Context, lang languages.Language, entry *ContractEntry, facade bool) (_ stagedEntry, err error) {
+func stageProtobufEntry(ctx context.Context, lang languages.Language, entry *ContractEntry, facade bool, goBindings []string) (_ stagedEntry, err error) {
 	contract := entry.ContractBytes
 	if entry.generateFrom != nil {
 		contract = entry.generateFrom
@@ -459,10 +470,10 @@ func stageProtobufEntry(ctx context.Context, lang languages.Language, entry *Con
 		Module:      moduleName,
 		Services:    entry.Services,
 		Facade:      facade,
-		GoRequires:  linkedGoBindings(),
+		GoRequires:  goBindings,
 	}
 	var mapped []upstreamProtoModule
-	if len(entry.ProtoSources) > 0 && !vendorsUpstreamModules(entry.ProtoSources, &set, lang) {
+	if len(entry.ProtoSources) > 0 && !vendorsUpstreamModules(entry.ProtoSources, &set, lang, goBindings...) {
 		// Generated from sources, buf compiles only the entry's own files: the
 		// shared modules it imports are left to their distributions, exactly as
 		// when they are marked as imports below. A service that vendors an
@@ -651,10 +662,33 @@ func linkedGoBindings() []string {
 	return []string{importPath}
 }
 
+// The generated Go library owns its go.mod. Its required modules can supply
+// canonical bindings for imported contract files, even when those sources
+// were vendored to make the service contract independently compilable.
+func libraryGoRequirements(dir string) ([]string, error) {
+	name := filepath.Join(dir, "go.mod")
+	data, err := os.ReadFile(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	file, err := modfile.Parse(name, data, nil)
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, len(file.Require))
+	for _, r := range file.Require {
+		paths = append(paths, r.Mod.Path)
+	}
+	return paths, nil
+}
+
 // vendorsUpstreamModules is whether any of sources is a file of an upstream
 // proto module (by its path and package in set): a vendored copy, which must
 // be generated as an import, never as the library's own file.
-func vendorsUpstreamModules(sources []coreproto.Source, set *descriptorpb.FileDescriptorSet, lang languages.Language) bool {
+func vendorsUpstreamModules(sources []coreproto.Source, set *descriptorpb.FileDescriptorSet, lang languages.Language, goBindings ...string) bool {
 	own := make(map[string]bool, len(sources))
 	for _, source := range sources {
 		own[filepath.ToSlash(source.Path)] = true
@@ -663,7 +697,7 @@ func vendorsUpstreamModules(sources []coreproto.Source, set *descriptorpb.FileDe
 		if !own[file.GetName()] {
 			continue
 		}
-		if coreproto.IsForeignFile(file, lang, linkedGoBindings()...) {
+		if coreproto.IsForeignFile(file, lang, goBindings...) {
 			return true
 		}
 		if _, found := upstreamModuleFor(file, lang); found {

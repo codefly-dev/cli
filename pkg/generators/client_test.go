@@ -2,6 +2,8 @@ package generators
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -422,11 +424,11 @@ func TestVendoredUpstreamProtosAreNotOwnSources(t *testing.T) {
 		{Name: googleproto.String("codefly/base/v1/agent.proto"), Package: googleproto.String("codefly.base.v1")},
 	}}
 	own := []coreproto.Source{{Path: "documents/v1/api.proto"}}
-	if vendorsUpstreamModules(own, set, languages.GO) {
+	if vendorsUpstreamModules(own, set, languages.GO, linkedGoBindings()...) {
 		t.Fatal("a service's own file is not an upstream module")
 	}
 	vendored := append(own, coreproto.Source{Path: "codefly/base/v1/agent.proto"})
-	if !vendorsUpstreamModules(vendored, set, languages.GO) {
+	if !vendorsUpstreamModules(vendored, set, languages.GO, linkedGoBindings()...) {
 		t.Fatal("a vendored codefly/base file is an upstream module's")
 	}
 }
@@ -445,10 +447,10 @@ func TestTheVendoredHopOptionIsForeignByItsGoPackage(t *testing.T) {
 			Options: &descriptorpb.FileOptions{GoPackage: googleproto.String("github.com/acme/documents/pkg/gen/authority/hop/v1;hopv1")}},
 	}}
 	own := []coreproto.Source{{Path: "documents/v1/api.proto"}, {Path: "authority/hop/v1/notes.proto"}}
-	if vendorsUpstreamModules(own, set, languages.GO) {
+	if vendorsUpstreamModules(own, set, languages.GO, linkedGoBindings()...) {
 		t.Fatal("a module's own file under the hop's path is its own")
 	}
-	if !vendorsUpstreamModules(append(own, coreproto.Source{Path: policy.Path()}), set, languages.GO) {
+	if !vendorsUpstreamModules(append(own, coreproto.Source{Path: policy.Path()}), set, languages.GO, linkedGoBindings()...) {
 		t.Fatal("the vendored hop option is the hop module's, imported by its go_package")
 	}
 	if vendorsUpstreamModules(append(own, coreproto.Source{Path: policy.Path()}), set, languages.PYTHON) {
@@ -457,5 +459,30 @@ func TestTheVendoredHopOptionIsForeignByItsGoPackage(t *testing.T) {
 	importPath, _, _ := strings.Cut(goPackage, ";")
 	if got := linkedGoBindings(); importPath == "" || !slices.Equal(got, []string{importPath}) {
 		t.Fatalf("linked Go bindings %v do not name the hop's go_package %q", got, goPackage)
+	}
+}
+
+func TestClientLibraryImportsBindingsFromItsRequiredModule(t *testing.T) {
+	dir := t.TempDir()
+	const module = "example.com/facade/api"
+	const filename = "facade.proto"
+	sources := []coreproto.Source{{Path: filename}}
+	set := &descriptorpb.FileDescriptorSet{File: []*descriptorpb.FileDescriptorProto{{Name: googleproto.String(filename), Options: &descriptorpb.FileOptions{GoPackage: googleproto.String(module + "/gen;facade")}}}}
+	requires, err := libraryGoRequirements(dir)
+	if err != nil || vendorsUpstreamModules(sources, set, languages.GO, requires...) {
+		t.Fatalf("new library owns facade.proto: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/chat/client\n\ngo 1.26\n\nrequire "+module+" v1.0.0\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	requires, err = libraryGoRequirements(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !vendorsUpstreamModules(sources, set, languages.GO, requires...) {
+		t.Fatal("declared owner of facade.proto was ignored")
+	}
+	if vendorsUpstreamModules(sources, set, languages.TYPESCRIPT, requires...) {
+		t.Fatal("Go ownership affected TypeScript")
 	}
 }
