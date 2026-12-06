@@ -10,6 +10,7 @@ import (
 
 	hopv1 "github.com/codefly-dev/authority/libraries/hop/go/gen/authority/hop/v1"
 	coreproto "github.com/codefly-dev/core/companions/proto"
+	"github.com/codefly-dev/core/composition"
 	"github.com/codefly-dev/core/languages"
 	"google.golang.org/protobuf/encoding/protowire"
 	googleproto "google.golang.org/protobuf/proto"
@@ -303,7 +304,7 @@ func markSet(t *testing.T, set *descriptorpb.FileDescriptorSet, lang languages.L
 		t.Fatalf("markUpstreamModulesAsImports(%s): %v", lang, err)
 	}
 	// The caller keeps reading the parsed contract after marking it (see
-	// targetFilesForPackage), so the marking must not reach back into it.
+	// targetFilesForEndpoint), so the marking must not reach back into it.
 	after, err := googleproto.Marshal(set)
 	if err != nil {
 		t.Fatal(err)
@@ -484,5 +485,36 @@ func TestClientLibraryImportsBindingsFromItsRequiredModule(t *testing.T) {
 	}
 	if vendorsUpstreamModules(sources, set, languages.TYPESCRIPT, requires...) {
 		t.Fatal("Go ownership affected TypeScript")
+	}
+}
+
+func TestPythonFacadeTargetsFromMultiPackageEndpoint(t *testing.T) {
+	endpoint := composition.APIContractEndpoint{Services: []composition.APIContractService{
+		{Name: "Admin", FullName: "host.v1.Admin"},
+		{Name: "Lookup", FullName: "directory.v1.Lookup"},
+		{Name: "Shared", FullName: "interfaces.v1.Shared", Interface: "sample/shared@1"},
+	}}
+	admin := protoFile("admin.proto", []string{"types.proto"}, nil, nil,
+		service("Admin", method("Visit", ".types.v1.Data", ".types.v1.Data")))
+	admin.Package = googleproto.String("host.v1")
+	data := protoFile("types.proto", nil, []*descriptorpb.DescriptorProto{message("Data")}, nil)
+	data.Package = googleproto.String("types.v1")
+	lookup := protoFile("lookup.proto", nil, nil, nil, service("Lookup"))
+	lookup.Package = googleproto.String("directory.v1")
+	shared := protoFile("interface.proto", nil, nil, nil, service("Shared"))
+	shared.Package = googleproto.String("interfaces.v1")
+	unused := protoFile("unused.proto", nil, nil, nil)
+	set := descriptorpb.FileDescriptorSet{File: []*descriptorpb.FileDescriptorProto{admin, data, lookup, shared, unused}}
+	entry := ContractEntry{Endpoint: endpoint}
+	for _, f := range set.File {
+		entry.PythonTargetSources = append(entry.PythonTargetSources, coreproto.Source{Path: f.GetName()})
+	}
+	got, err := targetFilesForEndpoint(&set, &entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []string{"admin.proto", "lookup.proto", "types.proto"}; !slices.Equal(got, want) {
+		t.Fatalf("facade targets = %v, want %v", got, want)
 	}
 }
