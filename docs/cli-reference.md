@@ -4545,6 +4545,7 @@ Flags:
       --ci[=true|false]        run as a CI job: bot git identity, no signing, fail fast when CI never registers (default: on when CI=true)
       --dir string             manifest directory (default: cwd)
       --dry-run[=true|false]   show what would happen without modifying anything
+      --prepare-with string    Tracked executable to stage release artifacts from the committed versioned source (receives the new tag)
       --remote[=true|false]    dispatch the repository's release workflow on GitHub instead of releasing from this machine
       --wait[=true|false]      with --remote, follow the dispatched release to its conclusion
       --workflow string        with --remote, the release workflow file in .github/workflows (default "publish.yml")

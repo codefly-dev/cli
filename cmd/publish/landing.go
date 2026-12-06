@@ -55,6 +55,11 @@ type directPushLanding struct{}
 func (directPushLanding) stranding() bool { return false }
 
 func (directPushLanding) land(ctx context.Context, e *Engine, tag string) (bool, error) {
+	if e.PrepareWith != "" {
+		if err := e.verifyPreparedSource(ctx, tag); err != nil {
+			return false, err
+		}
+	}
 	if err := e.gitTag(ctx, tag); err != nil {
 		return false, fmt.Errorf("tag: %w", err)
 	}
@@ -127,13 +132,22 @@ func (l *pullRequestLanding) land(ctx context.Context, e *Engine, tag string) (b
 		return false, errors.Join(err, l.deleteBranch(ctx, e, branch))
 	}
 	fmt.Printf("==> release pull request #%d opened; waiting for main's required checks\n", number)
-	if err := l.merge(ctx, number, tag); err != nil {
+	method := "squash"
+	if e.PrepareWith != "" {
+		method = "merge"
+	}
+	if err := l.merge(ctx, number, tag, method); err != nil {
 		return false, errors.Join(err, l.deleteBranch(ctx, e, branch))
 	}
 
 	// Past this point the bump is on main and a local unwind would be a lie.
 	if err := e.adoptMergedMain(ctx, tag); err != nil {
 		return true, err
+	}
+	if e.PrepareWith != "" {
+		if err := e.verifyPreparedSource(ctx, tag); err != nil {
+			return true, err
+		}
 	}
 	if err := e.gitTag(ctx, tag); err != nil {
 		return true, fmt.Errorf("tag: %w", err)
@@ -169,7 +183,7 @@ func (l *pullRequestLanding) open(ctx context.Context, branch, tag string) (int,
 // Squash with an explicit title keeps main's commit subject identical to what
 // a direct push produced — which is also the marker a re-run reads to tell an
 // unfinished release from a fresh one.
-func (l *pullRequestLanding) merge(ctx context.Context, number int, tag string) error {
+func (l *pullRequestLanding) merge(ctx context.Context, number int, tag, method string) error {
 	deadline := newRegistrationDeadline(l.registrationGrace)
 	merge := &gh.PullRequestMerge{
 		Client: l.client, Owner: l.owner, Repo: l.repo, Number: number,
@@ -177,7 +191,7 @@ func (l *pullRequestLanding) merge(ctx context.Context, number int, tag string) 
 		Ready: func(ctx context.Context, sha string) (bool, error) {
 			return l.checksReady(ctx, sha, deadline)
 		},
-		Method: "squash", CommitTitle: releaseCommitSubject(tag),
+		Method: method, CommitTitle: releaseCommitSubject(tag),
 		Say: func(step string) { fmt.Printf("==> %s\n", step) },
 	}
 	_, err := merge.Land(ctx)

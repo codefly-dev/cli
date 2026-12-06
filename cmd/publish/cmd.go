@@ -105,6 +105,7 @@ const releaseWaitBudget = 45 * time.Minute
 
 func init() {
 	Cmd.Flags().Bool("dry-run", false, "show what would happen without modifying anything")
+	Cmd.Flags().String("prepare-with", "", "Tracked executable to stage release artifacts from the committed versioned source (receives the new tag)")
 	Cmd.Flags().String("dir", "", "manifest directory (default: cwd)")
 	Cmd.Flags().Bool("ci", false, "run as a CI job: bot git identity, no signing, fail fast when CI never registers (default: on when CI=true)")
 	Cmd.Flags().Bool("remote", false, "dispatch the repository's release workflow on GitHub instead of releasing from this machine")
@@ -126,6 +127,13 @@ func run(c *cobra.Command, args []string) error {
 	if wait && !remote {
 		return fmt.Errorf("--wait applies to --remote only")
 	}
+	prepareWith, _ := c.Flags().GetString("prepare-with")
+	if c.Flags().Changed("prepare-with") && prepareWith == "" {
+		return fmt.Errorf("--prepare-with requires a tracked executable path")
+	}
+	if remote && prepareWith != "" {
+		return fmt.Errorf("--prepare-with must run in the publishing checkout; specify it on the publisher in the remote workflow")
+	}
 	if remote && dryRun {
 		return fmt.Errorf("--remote dispatches a real release; run --dry-run without --remote to rehearse it")
 	}
@@ -142,11 +150,12 @@ func run(c *cobra.Command, args []string) error {
 		manifest.Mode, manifest.Path, manifest.Version)
 
 	engine := &Engine{
-		Manifest: manifest,
-		BumpType: bumpType,
-		DryRun:   dryRun,
-		WorkDir:  workDir,
-		CI:       ciModeFromFlags(c),
+		PrepareWith: prepareWith,
+		Manifest:    manifest,
+		BumpType:    bumpType,
+		DryRun:      dryRun,
+		WorkDir:     workDir,
+		CI:          ciModeFromFlags(c),
 	}
 	if engine.CI {
 		fmt.Println("==> CI mode: bot identity where git has none, signing off, fail fast when CI never registers")
