@@ -1,25 +1,23 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-// The CLI serves the dashboard same-origin from its REST port and embeds the
-// build output via go:embed, so the build writes straight into the Go package's
-// out/ directory. In `vite dev` the Connect API is proxied to a locally running
-// `codefly server` (default REST port 10001) so the same relative request paths
-// work in both dev and the embedded build.
-const CLI_SERVER = process.env.CODEFLY_CLI_SERVER ?? "http://localhost:10001";
-
-export default defineConfig({
-  plugins: [react()],
-  build: {
-    outDir: "../../pkg/web/go-grpc/out",
-    emptyOutDir: true,
-  },
-  server: {
-    proxy: {
-      "/codefly.cli.v1.CLI": {
-        target: CLI_SERVER,
-        changeOrigin: true,
-      },
+export default defineConfig(({ command, isPreview }) => {
+  // Production uses the same-origin API embedded in the CLI. Only the
+  // development server needs a proxy to the workspace's running dashboard.
+  const target = process.env.CODEFLY_CLI_SERVER;
+  if (command === "serve" && !isPreview && !target) {
+    throw new Error("Set CODEFLY_CLI_SERVER to the dashboard URL printed by codefly server.");
+  }
+  return {
+    plugins: [react()],
+    build: {
+      outDir: "../../pkg/web/go-grpc/out",
+      emptyOutDir: true,
     },
-  },
+    server: {
+      proxy: target ? {
+        "/codefly.cli.v1.CLI": { target, changeOrigin: true },
+      } : undefined,
+    },
+  };
 });

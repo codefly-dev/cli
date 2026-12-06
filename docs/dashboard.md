@@ -38,12 +38,14 @@ See [docs/commands.md](commands.md) for the full flag reference.
 
 ## Developing
 
+Set `CODEFLY_CLI_SERVER` to the workspace dashboard URL printed by
+`codefly server` or `codefly run service <svc> --cli-server`.
+
 ```bash
 cd web/dashboard && npm ci && npm run dev
 ```
 
-Point it at a running `codefly run service <svc> --cli-server` — CORS is open
-for loopback origins. When done, rebuild the embedded assets and commit them:
+When done, rebuild the embedded assets and commit them:
 
 ```bash
 make dashboard
