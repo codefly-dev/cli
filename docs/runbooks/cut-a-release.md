@@ -69,6 +69,17 @@ codefly publish             # patch bump; or: codefly publish minor|major
 codefly publish beta        # next beta: 1.4.0 → 1.4.1-beta.1, then beta.2
 ```
 
+For repositories that vendor artifacts built from the bumped source, pass
+`--prepare-with scripts/prepare-release` to the dry run and the real publish.
+The executable must be tracked in Git. Publish calls it with the new tag as its
+only argument in a separate checkout of the version commit. The script stages
+its outputs with `git add`, including added archives and retired paths.
+Publish commits those staged changes, runs the release gate on the resulting
+tree and uses a merge commit so the tagged history retains the source recorded
+by the artifacts. Enable merge commits for this repository. A dry run checks
+the executable's path and Git mode without executing it. For remote dispatch,
+configure the prepare flag on the workflow's publisher invocation.
+
 It auto-detects this repo from `pkg/cli/info.yaml` and refuses to do anything unless the
 working tree is clean, it is on `main` or detached with pull-request landing,
 it exactly matches freshly fetched `origin/main`, and the target tag does not

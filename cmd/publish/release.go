@@ -22,6 +22,8 @@ import (
 // caller's choices (bump type, dry-run, working dir). Created once
 // per `codefly publish` invocation.
 type Engine struct {
+	// PrepareWith names a tracked executable which stages release artifacts in an isolated checkout.
+	PrepareWith         string
 	Manifest            *Manifest
 	AdditionalManifests []*Manifest
 	BumpType            string // "patch" | "minor" | "major" | "beta"
@@ -76,6 +78,12 @@ func (e *Engine) Release(ctx context.Context) (string, error) {
 	}
 	if err := e.preflight(ctx, true); err != nil {
 		return "", err
+	}
+
+	if e.PrepareWith != "" {
+		if err := e.validatePreparer(ctx); err != nil {
+			return "", err
+		}
 	}
 
 	if e.landing().stranding() {
@@ -135,6 +143,10 @@ func (e *Engine) Release(ctx context.Context) (string, error) {
 		return newTag, nil
 	}
 
+	base, err := e.git(ctx, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
 	if err = e.prepareReleaseTree(ctx, manifests, newVer, newTag); err != nil {
 		return "", err
 	}
@@ -146,12 +158,15 @@ func (e *Engine) Release(ctx context.Context) (string, error) {
 		}
 		return "", commitErr
 	}
+	if err = e.finishPreparedRelease(ctx, newTag); err != nil {
+		return "", e.rollbackRelease(ctx, newTag, strings.TrimSpace(base), err)
+	}
 	landed, err := e.landing().land(ctx, e, newTag)
 	if err != nil {
 		if landed {
 			return "", fmt.Errorf("%s is on main but its tag was not pushed; re-run `codefly publish` to finish the release: %w", newTag, err)
 		}
-		return "", e.rollbackRelease(ctx, newTag, err)
+		return "", e.rollbackRelease(ctx, newTag, strings.TrimSpace(base), err)
 	}
 
 	if e.AfterPush != nil {
@@ -188,7 +203,7 @@ func (e *Engine) prepareReleaseTree(ctx context.Context, manifests []*Manifest, 
 	// Gate on BeforeCommit while the tree carries nothing but the release. A
 	// failure here (e.g. release CI failed, or a required platform is
 	// missing) must leave the repo exactly as it was found.
-	if e.BeforeCommit != nil {
+	if e.BeforeCommit != nil && e.PrepareWith == "" {
 		if err := e.BeforeCommit(ctx, newTag); err != nil {
 			return abort(err)
 		}
@@ -210,7 +225,7 @@ func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
 // It is safe because preflight required a clean tree and the release commit is
 // necessarily HEAD. Remote publication is atomic, so a failed push has not
 // published either ref.
-func (e *Engine) rollbackRelease(ctx context.Context, tag string, cause error) error {
+func (e *Engine) rollbackRelease(ctx context.Context, tag, base string, cause error) error {
 	ctx, cancel := cleanupContext(ctx)
 	defer cancel()
 	var rollbackErrs []error
@@ -219,7 +234,7 @@ func (e *Engine) rollbackRelease(ctx context.Context, tag string, cause error) e
 			rollbackErrs = append(rollbackErrs, fmt.Errorf("delete local tag: %w", err))
 		}
 	}
-	if _, err := e.git(ctx, "reset", "--hard", "HEAD^"); err != nil {
+	if _, err := e.git(ctx, "reset", "--hard", base); err != nil {
 		rollbackErrs = append(rollbackErrs, fmt.Errorf("reset local release commit: %w", err))
 	}
 	if len(rollbackErrs) == 0 {
@@ -560,6 +575,11 @@ func (e *Engine) resumeStrandedRelease(ctx context.Context) (string, bool, error
 	published, err := e.tagExistsRemotely(ctx, tag)
 	if err != nil || published {
 		return "", false, err
+	}
+	if e.PrepareWith != "" {
+		if err := e.verifyPreparedSource(ctx, tag); err != nil {
+			return "", true, err
+		}
 	}
 	if e.DryRun {
 		fmt.Printf("[dry-run] would finish %s, already on main but untagged\n", tag)
