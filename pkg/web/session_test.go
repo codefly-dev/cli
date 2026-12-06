@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codefly-dev/cli/pkg/orchestration"
+	"github.com/codefly-dev/cli/pkg/grpcendpoint"
 
 	cli "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
 	"github.com/codefly-dev/core/resources"
@@ -58,7 +58,7 @@ func TestIsolatedSessionServesSDKControlSocket(t *testing.T) {
 			_, err := os.Lstat(control.Socket)
 			require.ErrorIs(t, err, os.ErrNotExist)
 		})
-		conn, err := orchestration.GRPCTarget{Address: control.Target()}.Dial()
+		conn, err := grpcendpoint.Target{Address: control.Target()}.Dial()
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, conn.Close()) })
 		client := cli.NewCLIClient(conn)
@@ -169,7 +169,7 @@ func TestServerSupportsCoreIsolatedSession(t *testing.T) {
 			t.Fatal("server did not release the isolated session")
 		}
 	}()
-	conn, err := orchestration.GRPCTarget{Address: control.Target()}.Dial()
+	conn, err := grpcendpoint.Target{Address: control.Target()}.Dial()
 	require.NoError(t, err)
 	defer conn.Close()
 	challenge, err := session.Challenge()

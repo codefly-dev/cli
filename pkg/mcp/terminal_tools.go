@@ -8,7 +8,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/codefly-dev/cli/pkg/orchestration"
+	"github.com/codefly-dev/cli/pkg/grpcendpoint"
 
 	cliv1 "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
 	"github.com/codefly-dev/core/network"
@@ -27,7 +27,7 @@ func (s *Server) terminalClient() (cliv1.TerminalServiceClient, *grpc.ClientConn
 		return nil, nil, err
 	}
 	addr := terminalAddress(workspace.Name)
-	conn, err := orchestration.GRPCTarget{Address: addr}.Dial()
+	conn, err := grpcendpoint.Target{Address: addr}.Dial()
 	if err != nil {
 		return nil, nil, fmt.Errorf("cannot connect to codefly server at %s: %w", addr, err)
 	}

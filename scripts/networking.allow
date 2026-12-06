@@ -71,7 +71,7 @@ transport	pkg/librarystore/npm.go	net/http.NewRequestWithContext	npm registry pa
 transport	pkg/localservice/manager.go	net.Dialer.DialContext	Perform the HTTP or TCP health check declared by the managed local service.
 transport	pkg/localservice/manager.go	net/http.DefaultClient.Do	Perform the HTTP or TCP health check declared by the managed local service.
 transport	pkg/localservice/manager.go	net/http.NewRequestWithContext	Perform the HTTP or TCP health check declared by the managed local service.
-transport	pkg/orchestration/grpc_endpoint.go	google.golang.org/grpc.NewClient	Open the shared gRPC transport to the resolved endpoint with the security mode declared for it.
+transport	pkg/grpcendpoint/target.go	google.golang.org/grpc.NewClient	Open the shared gRPC transport to the resolved endpoint with the security mode declared for it.
 transport	pkg/orchestration/loopback.go	net.Dialer.DialContext	Validate loopback-only bindings by testing the instance's selected port on this machine's interfaces.
 transport	pkg/orchestration/readiness.go	net.Dialer.DialContext	Probe the transport or HTTP status declared for the endpoint acquired by this run.
 transport	pkg/orchestration/readiness.go	net/http.Client.Do	Probe the transport or HTTP status declared for the endpoint acquired by this run.

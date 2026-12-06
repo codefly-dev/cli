@@ -8,6 +8,7 @@ import (
 
 	"github.com/codefly-dev/cli/pkg/engine"
 	"github.com/codefly-dev/cli/pkg/environments"
+	"github.com/codefly-dev/cli/pkg/grpcendpoint"
 	"github.com/codefly-dev/cli/pkg/orchestration"
 	cli "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
 	"github.com/codefly-dev/core/resources"
@@ -31,7 +32,7 @@ func TestConfigurationRPCIncludesTheActiveEnvironmentScope(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- server.Run(ctx) }()
 	t.Cleanup(func() { cancel(); require.NoError(t, <-done) })
-	connection, err := orchestration.GRPCTarget{Address: listener.Addr().String()}.Dial()
+	connection, err := grpcendpoint.Target{Address: listener.Addr().String()}.Dial()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = connection.Close() })
 	response, err := cli.NewCLIClient(connection).GetConfiguration(ctx, &cli.GetConfigurationRequest{Module: "management", Service: "organization"})

@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/codefly-dev/cli/pkg/orchestration"
+	"github.com/codefly-dev/cli/pkg/grpcendpoint"
 
 	"github.com/codefly-dev/cli/cmd/common"
 	cliv1 "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
@@ -65,7 +65,7 @@ func terminalCommand(_ *cobra.Command, _ []string) (returnErr error) {
 	}
 
 	// Connect to the daemon gRPC server
-	conn, err := orchestration.GRPCTarget{Address: serverAddress}.Dial()
+	conn, err := grpcendpoint.Target{Address: serverAddress}.Dial()
 	if err != nil {
 		return fmt.Errorf("cannot connect to codefly server at %s: %w", serverAddress, err)
 	}

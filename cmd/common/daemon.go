@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/codefly-dev/cli/pkg/orchestration"
+	"github.com/codefly-dev/cli/pkg/grpcendpoint"
 
 	cliv1 "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
 	"github.com/codefly-dev/core/network"
@@ -28,7 +28,7 @@ func DialDaemon(workspaceName, namingScope string) (cliv1.CLIClient, func()) {
 		return nil, nil
 	}
 	_ = probe.Close()
-	conn, err := orchestration.GRPCTarget{Address: addr}.Dial()
+	conn, err := grpcendpoint.Target{Address: addr}.Dial()
 	if err != nil {
 		return nil, nil
 	}
