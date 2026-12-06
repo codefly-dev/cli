@@ -4268,6 +4268,8 @@ codefly agent ci --skip-conformance               # Source/build/drift debugging
 
 Generate client code from service APIs. When generating a Go client, Codefly reads the library’s existing `go/go.mod`. If an imported proto declares a `go_package` provided by a required module, Codefly uses that module’s bindings. Declare the dependency there when another SDK in the same process already provides the messages.
 
+For a Python client of an endpoint that serves multiple protobuf packages, the generator reads the published proto source set alongside the catalog. The generated facade includes the selected services' request and response types across those packages. Files used only for custom options are omitted from the Python bindings.
+
 ```bash
 codefly generate client --from billing/api/grpc --language go --output libraries/billing-api-client  # A codefly library from a live local service
 codefly generate client --from package:codefly/starterkit@0.1.0 --language go,typescript --services AuditService  # From a composed module package's contract

@@ -3,8 +3,11 @@ package generate
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -160,6 +163,17 @@ func runGenerateClient(ctx context.Context) error {
 		As:                  moduleName,
 	}
 
+	if source.publishedProtoDir != "" && source.endpoint.Package == "" && !clientNoFacade && slices.Contains(langs, languages.PYTHON) {
+		if _, statErr := os.Stat(source.publishedProtoDir); statErr == nil {
+			entry.PythonTargetSources, err = ListProtoSources(ctx, source.publishedProtoDir)
+			if err != nil {
+				return fmt.Errorf("read published Python facade targets: %w", err)
+			}
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return statErr
+		}
+	}
+
 	// The whole read-decide-write cycle (check the existing digest and
 	// language list, then generate and write) is one critical section: two
 	// concurrent `generate client` invocations targeting the same output
@@ -241,6 +255,7 @@ type resolvedContractSource struct {
 	moduleName     string
 
 	facadeModuleDefault string
+	publishedProtoDir   string
 
 	// protoSources, when set (the local module/service source only), carries
 	// the service's own .proto files, which a library binding the whole
@@ -479,6 +494,7 @@ func resolvePackageSource(ctx context.Context, workspace *resources.Workspace, s
 			packageVersion:      manifest.Version,
 			moduleName:          moduleName,
 			facadeModuleDefault: generators.DefaultFacadeModuleName(entry),
+			publishedProtoDir:   filepath.Join(filepath.Dir(filepath.Join(dir, filepath.FromSlash(entry.Path))), "proto"),
 		}, nil
 	}
 	if len(problems) > 0 {
@@ -530,6 +546,7 @@ func resolveContractsDirSource(ctx context.Context, dir, endpointHint string) (*
 		packageVersion:      catalog.Version,
 		moduleName:          moduleName,
 		facadeModuleDefault: generators.DefaultFacadeModuleName(entry),
+		publishedProtoDir:   filepath.Join(filepath.Dir(filepath.Join(moduleDir, filepath.FromSlash(entry.Path))), "proto"),
 	}, nil
 }
 

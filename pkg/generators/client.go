@@ -61,6 +61,10 @@ type ContractEntry struct {
 	// its narrowed descriptor set: the sources declare every service.
 	ProtoSources []coreproto.Source
 
+	// PythonTargetSources preserves the producer-owned source set when the bindings
+	// are generated from a narrowed descriptor instead of the original source bytes.
+	PythonTargetSources []coreproto.Source
+
 	// Services restricts this entry to these protobuf service names: the
 	// library's contract, catalog, manifest, bindings and facade carry them
 	// and the declarations they need, nothing else (see narrowEntries).
@@ -490,7 +494,12 @@ func stageProtobufEntry(ctx context.Context, lang languages.Language, entry *Con
 			return stagedEntry{}, fmt.Errorf("cannot prepare contract descriptor set: %w", markErr)
 		}
 		req.DescriptorSet = image
-		req.TargetFiles = targetFilesForPackage(&set, entry.Endpoint.Package)
+		if lang == languages.PYTHON && facade {
+			req.TargetFiles, err = targetFilesForEndpoint(&set, entry)
+			if err != nil {
+				return stagedEntry{}, err
+			}
+		}
 		mapped = marked
 	}
 	if err = coreproto.GenerateClient(ctx, req); err != nil {
@@ -776,18 +785,52 @@ func pythonPackagesFor(modules []upstreamProtoModule) []string {
 	return packages
 }
 
-// targetFilesForPackage returns the names of the files in set whose proto
-// package is pkg — the module's own files, as opposed to shared imports —
-// which proto.GenerateClient's TargetFiles needs for a Python facade.
-func targetFilesForPackage(set *descriptorpb.FileDescriptorSet, pkg string) []string {
+// targetFilesForEndpoint intersects the descriptor with the producer's source set.
+// A descriptor-only catalog identifies owned packages by its service rows.
+func targetFilesForEndpoint(set *descriptorpb.FileDescriptorSet, entry *ContractEntry) ([]string, error) {
+	sources := entry.PythonTargetSources
+	if sources == nil {
+		sources = entry.ProtoSources
+	}
+	owned := map[string]bool{}
+	for _, source := range sources {
+		owned[filepath.ToSlash(source.Path)] = true
+	}
+	endpoint := entry.Endpoint
+	packages := map[string]bool{}
+	if endpoint.Package != "" || len(endpoint.Services) == 0 {
+		packages[endpoint.Package] = true
+	} else {
+		for _, service := range ServedServices(endpoint.Services) {
+			packages[string(protoreflect.FullName(service.FullName).Parent())] = true
+		}
+	}
+	// The companion strips custom options. Only data types reachable from the
+	// service signatures need bindings, even when the producer owns its options.
+	var needed map[string]*keptFile
+	if len(endpoint.Services) > 0 {
+		graph := newNarrowing()
+		graph.ignoreOptions = true
+		if err := graph.index(set, entryLabel(entry)); err != nil {
+			return nil, err
+		}
+		graph.selectServices(ServedServices(endpoint.Services))
+		if err := graph.close(); err != nil {
+			return nil, err
+		}
+		needed = graph.kept
+	}
 	var files []string
 	for _, f := range set.GetFile() {
-		if f.GetPackage() == pkg {
+		if (needed != nil && needed[f.GetName()] == nil) || coreproto.IsForeignFile(f, languages.PYTHON) {
+			continue
+		}
+		if (len(owned) > 0 && owned[f.GetName()]) || (len(owned) == 0 && packages[f.GetPackage()]) {
 			files = append(files, f.GetName())
 		}
 	}
 	sort.Strings(files)
-	return files
+	return files, nil
 }
 
 // readExistingLibrarySources reads the sources: entries an existing

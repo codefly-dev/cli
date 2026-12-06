@@ -110,6 +110,9 @@ func narrowEntries(entries []ContractEntry) ([]ContractEntry, error) {
 		entry.Services = protobufServiceNames(selections[i])
 		// The proto sources declare the whole contract; the narrowed
 		// descriptor set is what is generated from.
+		if entry.PythonTargetSources == nil {
+			entry.PythonTargetSources = entry.ProtoSources
+		}
 		entry.ProtoSources = nil
 	}
 	return narrowed, nil
@@ -201,6 +204,8 @@ type narrowing struct {
 	selected     map[string]bool                   // service full names
 	kept         map[string]*keptFile
 	err          error
+
+	ignoreOptions bool // Python facades strip custom options before generating bindings.
 }
 
 func newNarrowing() *narrowing {
@@ -503,7 +508,7 @@ func (n *narrowing) visitEnum(file string, enum *descriptorpb.EnumDescriptorProt
 // visitOptions keeps, whole, every file defining a custom option set in
 // options, however deep in a message-valued option it is set.
 func (n *narrowing) visitOptions(from string, options googleproto.Message) {
-	if options == nil || !options.ProtoReflect().IsValid() {
+	if n.ignoreOptions || options == nil || !options.ProtoReflect().IsValid() {
 		return
 	}
 	name := string(options.ProtoReflect().Descriptor().FullName())
