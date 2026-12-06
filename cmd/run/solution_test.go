@@ -2,6 +2,9 @@ package run
 
 import (
 	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
 )
 
 // The solution verb delegates to runServiceCommand, so every shared lifecycle
@@ -21,6 +24,32 @@ func TestSolutionCommandExposesSharedRunFlags(t *testing.T) {
 		if solutionFlag.Usage != serviceFlag.Usage {
 			t.Fatalf("--%s help diverges: solution=%q service=%q", name, solutionFlag.Usage, serviceFlag.Usage)
 		}
+	}
+}
+
+func TestReadinessTimeoutBelongsToEachRunCommand(t *testing.T) {
+	for _, tc := range []struct {
+		cmd  *cobra.Command
+		want time.Duration
+	}{
+		{ServiceCmd, 5 * time.Minute},
+		{SolutionCmd, 5 * time.Minute},
+		{WorkspaceCmd, 10 * time.Minute},
+	} {
+		got, err := tc.cmd.Flags().GetDuration("readiness-timeout")
+		if err != nil || got != tc.want {
+			t.Fatalf("%s readiness timeout = %v, %v; want %v", tc.cmd.Name(), got, err, tc.want)
+		}
+	}
+	flag := ServiceCmd.Flags().Lookup("readiness-timeout")
+	old := flag.Value.String()
+	t.Cleanup(func() { _ = flag.Value.Set(old) })
+	if err := flag.Value.Set("37m"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := WorkspaceCmd.Flags().GetDuration("readiness-timeout")
+	if err != nil || got != 10*time.Minute {
+		t.Fatalf("service timeout override changed workspace timeout to %v, %v", got, err)
 	}
 }
 

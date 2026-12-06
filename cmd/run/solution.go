@@ -161,13 +161,12 @@ func entryUnique(mod *resources.Module) string {
 }
 
 func init() {
-	// Solution-facing subset of the run flags, bound to the same package vars
-	// runServiceCommand reads. The advanced/testing flags (cli-server, …) stay
+	// Solution-facing subset of the flags read by runServiceCommand. The advanced/testing flags (cli-server, …) stay
 	// ServiceCmd-only.
 	SolutionCmd.Flags().StringVar(&fixture, "fixture", "", "Fixture override (defaults to the selected Codefly environment)")
 	SolutionCmd.Flags().StringVar(&environmentName, "env", orchestration.LocalEnvironmentName, "Workspace environment to run")
 	SolutionCmd.Flags().BoolVar(&headless, "headless", false, "Run without TUI (auto-enabled when no TTY, e.g. MCP, CI, pipes)")
-	SolutionCmd.Flags().DurationVar(&readinessTimeout, "readiness-timeout", 5*time.Minute, "Maximum time to wait for the flow to become ready")
+	SolutionCmd.Flags().Duration("readiness-timeout", 5*time.Minute, "Maximum time to wait for the flow to become ready")
 	SolutionCmd.Flags().StringVar(&profile, "profile", "", "Named workspace run profile")
 	SolutionCmd.Flags().StringSliceVar(&excludeDependencies, "exclude-dependency", nil, "Exclude optional dependency services from the run (repeatable, e.g. infra/temporal)")
 	SolutionCmd.Flags().StringSliceVar(&excludeWorkspaceConfigurations, "exclude-workspace-configuration", nil, "Exclude a workspace configuration group from the run, with the producers its values name (repeatable)")

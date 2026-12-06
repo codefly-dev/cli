@@ -1131,7 +1131,8 @@ not hold (`*ReadinessFailure`: service, endpoint, predicate, last error).
 `control.WaitReady` is the shared waiting seam used by interactive and headless runs:
 it preserves the last complete diagnosis, retries with exponential backoff (150ms up
 to 5s), and stops on the caller's deadline. `codefly run service` and `codefly run
-solution` apply a five-minute deadline by default; `--readiness-timeout` changes it.
+solution` default to five minutes. `codefly run workspace` defaults to ten minutes.
+Each command accepts `--readiness-timeout` to override its own deadline.
 When the service command reaches this deadline, it reports the stack timeout and the last
 pending readiness requirement. In-flight image builds and startup operations are canceled.
 `Flow.Ready(ctx)` remains the bool projection for one-shot status surfaces.

@@ -80,6 +80,11 @@ func runServiceCommand(cmd *cobra.Command, args []string) (returnErr error) {
 		return err
 	}
 
+	readinessTimeout, err := cmd.Flags().GetDuration("readiness-timeout")
+	if err != nil {
+		return err
+	}
+
 	ctx, done := common.NewContext()
 	defer done()
 
@@ -222,7 +227,7 @@ func runServiceCommand(cmd *cobra.Command, args []string) (returnErr error) {
 	}
 	derivedOverrides = derived.Overrides
 
-	run := &serviceRun{workspace: workspace, module: module, service: service, serviceName: serviceName}
+	run := &serviceRun{workspace: workspace, module: module, service: service, serviceName: serviceName, readinessTimeout: readinessTimeout}
 	cleanupRun = run
 
 	var serverResult chan error
@@ -271,10 +276,11 @@ func runServiceCommand(cmd *cobra.Command, args []string) (returnErr error) {
 // serviceRun is what one `codefly run service` shares between its load, its
 // headless or interactive drive, and its teardown.
 type serviceRun struct {
-	workspace   *resources.Workspace
-	module      *resources.Module
-	service     *resources.Service
-	serviceName string
+	workspace        *resources.Workspace
+	module           *resources.Module
+	service          *resources.Service
+	serviceName      string
+	readinessTimeout time.Duration
 	// flowManager, when the CLI server is up, is how the server's RPCs
 	// resolve this run's flow — never through a process-global, which would
 	// alias a second flow started elsewhere in the same process.
@@ -445,7 +451,7 @@ func (run *serviceRun) headless(ctx context.Context) error {
 			return <-startDone
 		}
 		promoted := map[string]bool{}
-		readinessErr := waitForServiceReadiness(runCtx, run.flow, started, readinessTimeout, func(probeCtx context.Context, _ *orchestration.ReadinessFailure) {
+		readinessErr := waitForServiceReadiness(runCtx, run.flow, started, run.readinessTimeout, func(probeCtx context.Context, _ *orchestration.ReadinessFailure) {
 			run.flow.PromoteReachable(probeCtx, serviceName, promoted, printReady)
 		})
 		if readinessErr != nil {
@@ -621,7 +627,7 @@ func (run *serviceRun) interactive(ctx context.Context) (runErr error) {
 		// by this goroutine.
 		promoted := map[string]bool{}
 
-		readinessErr := waitForServiceReadiness(runCtx, run.flow, started, readinessTimeout, func(probeCtx context.Context, _ *orchestration.ReadinessFailure) {
+		readinessErr := waitForServiceReadiness(runCtx, run.flow, started, run.readinessTimeout, func(probeCtx context.Context, _ *orchestration.ReadinessFailure) {
 			run.flow.PromoteReachable(probeCtx, serviceName, promoted, t.SendReady)
 		})
 		if readinessErr != nil {
@@ -1216,6 +1222,6 @@ func init() {
 	ServiceCmd.Flags().StringSliceVar(&setOverrides, "set", nil, "Per-service runtime env override (repeatable), e.g. --set warden:CODEFLY__FIXTURE=dogfood")
 	ServiceCmd.Flags().StringSliceVar(&remotes, "remote", nil, "Remote services")
 	ServiceCmd.Flags().BoolVar(&headless, "headless", false, "Run without TUI (auto-enabled when no TTY, e.g. MCP, CI, pipes)")
-	ServiceCmd.Flags().DurationVar(&readinessTimeout, "readiness-timeout", 5*time.Minute, "Maximum time to wait for the flow to become ready")
+	ServiceCmd.Flags().Duration("readiness-timeout", 5*time.Minute, "Maximum time to wait for the flow to become ready")
 	ServiceCmd.Flags().BoolVar(&startDocker, "start-docker", true, "Auto-start a local Docker engine (OrbStack/Docker Desktop/colima/…) if a service needs Docker and it isn't running; --start-docker=false to disable")
 }
