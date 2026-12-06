@@ -4266,7 +4266,7 @@ codefly agent ci --skip-conformance               # Source/build/drift debugging
 
 ### `codefly generate`
 
-Generate client code from service APIs.
+Generate client code from service APIs. When generating a Go client, Codefly reads the library’s existing `go/go.mod`. If an imported proto declares a `go_package` provided by a required module, Codefly uses that module’s bindings. Declare the dependency there when another SDK in the same process already provides the messages.
 
 ```bash
 codefly generate client --from billing/api/grpc --language go --output libraries/billing-api-client  # A codefly library from a live local service
