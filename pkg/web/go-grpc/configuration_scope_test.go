@@ -8,12 +8,11 @@ import (
 
 	"github.com/codefly-dev/cli/pkg/engine"
 	"github.com/codefly-dev/cli/pkg/environments"
+	"github.com/codefly-dev/cli/pkg/grpcendpoint"
 	"github.com/codefly-dev/cli/pkg/orchestration"
 	cli "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
 	"github.com/codefly-dev/core/resources"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 func TestConfigurationRPCIncludesTheActiveEnvironmentScope(t *testing.T) {
@@ -33,7 +32,7 @@ func TestConfigurationRPCIncludesTheActiveEnvironmentScope(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- server.Run(ctx) }()
 	t.Cleanup(func() { cancel(); require.NoError(t, <-done) })
-	connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	connection, err := grpcendpoint.Target{Address: listener.Addr().String()}.Dial()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = connection.Close() })
 	response, err := cli.NewCLIClient(connection).GetConfiguration(ctx, &cli.GetConfigurationRequest{Module: "management", Service: "organization"})

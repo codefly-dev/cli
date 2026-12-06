@@ -12,7 +12,6 @@ import (
 	"github.com/codefly-dev/core/resources"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 // A controlled peer on a real socket observes whether Start crossed the agent
@@ -76,7 +75,7 @@ func beforeStartRunner(t *testing.T) (*Runner, *World, *beforeStartPeer) {
 	runtimev1.RegisterRuntimeServer(server, peer)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
-	conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := GRPCTarget{Address: listener.Addr().String()}.Dial()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	runner, world := gatewayRunner(t, agentservices.NewRuntimeAgentClient(conn))

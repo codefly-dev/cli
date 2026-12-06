@@ -4,9 +4,8 @@ A small single-page web UI, bundled inside the CLI, for inspecting what Codefly
 is running locally: services, live and historical logs, the dependency graph,
 injected configuration and network mappings, plus flow controls (stop/destroy).
 
-It is served by the CLI at its local REST port (default
-`http://localhost:10001`) from `codefly server` and automatically during
-`codefly run service`.
+The CLI prints the dashboard URL for the workspace when you run
+`codefly server` or `codefly run service <name> --cli-server`.
 
 ## How it fits together
 
@@ -26,16 +25,16 @@ step. If the `codefly.cli.v1.CLI` contract changes, update the types in
 
 ## Develop
 
+Start `codefly server` in the workspace. In a second terminal, set
+`CODEFLY_CLI_SERVER` to the dashboard URL it printed, then run:
+
 ```bash
 cd web/dashboard
-npm install
-npm run dev            # Vite dev server on http://localhost:5173
+npm ci
+npm run dev
 ```
 
-`vite dev` proxies `/codefly.cli.v1.CLI/*` to a locally running CLI server
-(default `http://localhost:10001`). Start one in another terminal with
-`codefly server` (or `codefly run service`) from a workspace. Point the proxy at
-a different server with `CODEFLY_CLI_SERVER=http://localhost:PORT npm run dev`.
+Vite proxies `/codefly.cli.v1.CLI/*` to that workspace dashboard.
 
 ## Build (regenerate the embedded artifact)
 

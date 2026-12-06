@@ -3,7 +3,6 @@ package gitops
 import (
 	"context"
 	"crypto/ed25519"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,9 +11,6 @@ import (
 	solutionhost "github.com/codefly-dev/authority/libraries/solutionhost/go"
 	modulecontract "github.com/codefly-dev/core/contracts/module"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 
 	authorityv1 "github.com/codefly-dev/authority/libraries/authority-client/go/gen/host/authority/v1"
@@ -284,16 +280,7 @@ func TestAnOmittedOptionalBindingCarriesNoReachThrough(t *testing.T) {
 func deliveredAuthorityDocument(t *testing.T, dir string) *compositionv1.AuthorityManifestV1 {
 	t.Helper()
 	stub := &compositionStub{held: map[string]uint64{}}
-	server := grpc.NewServer()
-	compositionv1.RegisterCompositionServiceServer(server, stub)
-	listener := bufconn.Listen(1 << 20)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
-	conn, err := grpc.NewClient("passthrough:///bufconn",
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := compositionTestConnection(t, stub)
 	_, private, _ := ed25519.GenerateKey(nil)
 	signer, err := solutionhost.NewInMemorySigner("release", private)
 	require.NoError(t, err)

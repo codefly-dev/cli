@@ -17,7 +17,6 @@ import (
 	agentservices "github.com/codefly-dev/core/agents/services"
 	runtimev1 "github.com/codefly-dev/core/generated/go/codefly/services/runtime/v1"
 	coreservices "github.com/codefly-dev/core/services"
-	"google.golang.org/grpc/credentials/insecure"
 
 	compositionv1 "github.com/codefly-dev/authority/libraries/authority-client/go/gen/host/composition/v1"
 	solutionhost "github.com/codefly-dev/authority/libraries/solutionhost/go"
@@ -393,7 +392,7 @@ func TestRunnerFailureReplacesLauncherRoutes(t *testing.T) {
 	runtimev1.RegisterRuntimeServer(server, peer)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
-	conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := orchestration.GRPCTarget{Address: listener.Addr().String()}.Dial()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	id, err := service.Identity()

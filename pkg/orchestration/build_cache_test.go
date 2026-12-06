@@ -16,7 +16,6 @@ import (
 	"github.com/codefly-dev/core/services"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -39,7 +38,7 @@ func TestBuildCacheRetainsCallerPolicyAndNegotiatesExecution(t *testing.T) {
 			}
 			builderv1.RegisterBuilderServer(server, coreservices.NewDefaultBuilder(wrapper))
 			address := serveGRPC(t, server)
-			conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+			conn, err := GRPCTarget{Address: address}.Dial()
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = conn.Close() })
 			client := coreservices.NewBuilderAgentClient(conn)
@@ -201,7 +200,7 @@ func TestRecipePeerReceivesBuildContextAndOutputDirectory(t *testing.T) {
 				return handler(ctx, request)
 			}))
 			builderv1.RegisterBuilderServer(server, &recipeProtocolPeer{tamper: tamper})
-			conn, err := grpc.NewClient(serveGRPC(t, server), grpc.WithTransportCredentials(insecure.NewCredentials()))
+			conn, err := GRPCTarget{Address: serveGRPC(t, server)}.Dial()
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = conn.Close() })
 			observed := &observedRecipeClient{BuilderClient: builderv1.NewBuilderClient(conn)}

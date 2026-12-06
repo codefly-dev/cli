@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codefly-dev/cli/pkg/grpcendpoint"
+
 	cli "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/sdk/session"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -58,7 +58,7 @@ func TestIsolatedSessionServesSDKControlSocket(t *testing.T) {
 			_, err := os.Lstat(control.Socket)
 			require.ErrorIs(t, err, os.ErrNotExist)
 		})
-		conn, err := grpc.NewClient(control.Target(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+		conn, err := grpcendpoint.Target{Address: control.Target()}.Dial()
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, conn.Close()) })
 		client := cli.NewCLIClient(conn)
@@ -169,7 +169,7 @@ func TestServerSupportsCoreIsolatedSession(t *testing.T) {
 			t.Fatal("server did not release the isolated session")
 		}
 	}()
-	conn, err := grpc.NewClient(control.Target(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpcendpoint.Target{Address: control.Target()}.Dial()
 	require.NoError(t, err)
 	defer conn.Close()
 	challenge, err := session.Challenge()

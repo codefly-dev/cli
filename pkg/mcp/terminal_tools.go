@@ -8,10 +8,11 @@ import (
 	"io"
 	"time"
 
+	"github.com/codefly-dev/cli/pkg/grpcendpoint"
+
 	cliv1 "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
 	"github.com/codefly-dev/core/network"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 func terminalAddress(workspaceName string) string {
@@ -26,7 +27,7 @@ func (s *Server) terminalClient() (cliv1.TerminalServiceClient, *grpc.ClientConn
 		return nil, nil, err
 	}
 	addr := terminalAddress(workspace.Name)
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpcendpoint.Target{Address: addr}.Dial()
 	if err != nil {
 		return nil, nil, fmt.Errorf("cannot connect to codefly server at %s: %w", addr, err)
 	}

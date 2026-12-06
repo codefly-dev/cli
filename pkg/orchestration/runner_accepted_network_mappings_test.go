@@ -28,7 +28,6 @@ import (
 	"github.com/codefly-dev/core/tui"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
 )
@@ -270,7 +269,7 @@ func startRealAgent(t *testing.T, mode string) *agentservices.RuntimeAgent {
 	}
 	require.NotEmpty(t, served, "agent process exited before serving")
 
-	conn, err := grpc.NewClient(served, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := GRPCTarget{Address: served}.Dial()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	return agentservices.NewRuntimeAgentClient(conn)

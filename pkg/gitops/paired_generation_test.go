@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -22,9 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -84,14 +81,7 @@ func (h *pairedRecorder) requests() []*compositionv1.ApplyManifestRequest {
 func pairedConnection(t *testing.T) (grpc.ClientConnInterface, *pairedRecorder) {
 	t.Helper()
 	peer := &pairedRecorder{held: map[string]*compositionv1.ApplyManifestRequest{}}
-	server := grpc.NewServer()
-	compositionv1.RegisterCompositionServiceServer(server, peer)
-	listener := bufconn.Listen(1 << 20)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
-	conn, err := grpc.NewClient("passthrough:///bufconn", grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := compositionTestConnection(t, peer)
 	return conn, peer
 }
 func pairedManifest() *solutionhost.ModuleManifest {

@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/codefly-dev/cli/pkg/grpcendpoint"
+
 	"github.com/codefly-dev/cli/cmd/common"
 	cliv1 "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
 	"github.com/codefly-dev/core/network"
@@ -19,9 +21,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 )
 
@@ -65,7 +65,7 @@ func terminalCommand(_ *cobra.Command, _ []string) (returnErr error) {
 	}
 
 	// Connect to the daemon gRPC server
-	conn, err := grpc.NewClient(serverAddress, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpcendpoint.Target{Address: serverAddress}.Dial()
 	if err != nil {
 		return fmt.Errorf("cannot connect to codefly server at %s: %w", serverAddress, err)
 	}

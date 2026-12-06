@@ -9,7 +9,6 @@ import (
 	runtimev1 "github.com/codefly-dev/core/generated/go/codefly/services/runtime/v1"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 type teardownDeadlinePeer struct {
@@ -40,7 +39,7 @@ func TestRunnerTeardownDoesNotShortenThePhaseToTheBackendTimeout(t *testing.T) {
 	runtimev1.RegisterRuntimeServer(server, peer)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(server.Stop)
-	connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	connection, err := GRPCTarget{Address: listener.Addr().String()}.Dial()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = connection.Close() })
 	runner := runnerWithRuntimeClient(runtimev1.NewRuntimeClient(connection))
