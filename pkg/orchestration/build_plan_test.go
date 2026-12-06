@@ -18,7 +18,6 @@ import (
 	"github.com/codefly-dev/core/services"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 func TestBuildxArgsPushIsMultiArchManifestListOnContainerBuilder(t *testing.T) {
@@ -355,7 +354,7 @@ func TestBuildOfMaterializedServiceLeavesItsTreeByteIdentical(t *testing.T) {
 	defer cancel()
 	server := grpc.NewServer()
 	builderv1.RegisterBuilderServer(server, &recipeProtocolPeer{})
-	conn, err := grpc.NewClient(serveGRPC(t, server), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := GRPCTarget{Address: serveGRPC(t, server)}.Dial()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	observed := &observedRecipeClient{BuilderClient: builderv1.NewBuilderClient(conn)}

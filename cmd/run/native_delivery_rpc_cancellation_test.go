@@ -9,12 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codefly-dev/cli/pkg/orchestration"
+
 	compositionv1 "github.com/codefly-dev/authority/libraries/authority-client/go/gen/host/composition/v1"
 	solutionhost "github.com/codefly-dev/authority/libraries/solutionhost/go"
 	"github.com/codefly-dev/cli/pkg/gitops"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 )
 
@@ -46,7 +47,7 @@ func TestNativeDeliveryCancelsTheGeneratedCompositionRPC(t *testing.T) {
 			compositionv1.RegisterCompositionServiceServer(server, host)
 			go func() { _ = server.Serve(listener) }()
 			t.Cleanup(server.Stop)
-			conn, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+			conn, err := orchestration.GRPCTarget{Address: listener.Addr().String()}.Dial()
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = conn.Close() })
 			_, private, err := ed25519.GenerateKey(rand.Reader)

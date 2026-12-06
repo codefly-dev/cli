@@ -1,0 +1,315 @@
+# Class, exact source path, symbol or literal, and the reason it is here.
+doc	cmd/common/browser.go	127.0.0.1:1234	Comment illustrates parsing a URL authority with user information in the loopback validator.
+doc	cmd/common/browser.go	http://127.0.0.1:1234	Comment illustrates parsing a URL authority with user information in the loopback validator.
+doc	cmd/common/endpoints.go	http://localhost:6691	Documentation illustrates the difference between an endpoint URL and its bare host and port.
+doc	cmd/common/endpoints.go	localhost:6690	Documentation illustrates the difference between an endpoint URL and its bare host and port.
+doc	cmd/config/config.go	https://localhost:8080	CLI help shows an operator-supplied configuration value.
+doc	cmd/delivery.go	localhost:8081	CLI help shows the address supplied by a caller of delivery apply.
+doc	cmd/delivery/apply.go	localhost:8081	CLI help illustrates delivery to the host endpoint supplied via --address.
+doc	cmd/endpoint/endpoint.go	http://localhost:6691	CLI help illustrates the shapes of resolved addresses printed by the endpoint command.
+doc	cmd/endpoint/endpoint.go	localhost:6690	CLI help illustrates the shapes of resolved addresses printed by the endpoint command.
+doc	cmd/terminal.go	localhost:10000	Historical comment identifies the obsolete fixed terminal listener.
+doc	docs/cli-reference.md	http://localhost:6691	Documented example of the user's input or rendered output.
+doc	docs/cli-reference.md	https://localhost:8080	Documented example of the user's input or rendered output.
+doc	docs/cli-reference.md	localhost:6690	Documented example of the user's input or rendered output.
+doc	docs/commands.md	52893	Documented example of the user's input or rendered output.
+doc	docs/commands.md	5432	Documented example of the user's input or rendered output.
+doc	docs/commands.md	80	Documented example of the user's input or rendered output.
+doc	docs/commands.md	8443	Documented example of the user's input or rendered output.
+doc	docs/commands.md	9090	Documented example of the user's input or rendered output.
+doc	docs/commands.md	http://127.0.0.1:17400	Documented example of the user's input or rendered output.
+doc	docs/commands.md	localhost:18883	Documented example of the user's input or rendered output.
+doc	docs/commands.md	localhost:21422	Documented example of the user's input or rendered output.
+doc	docs/commands.md	localhost:28113	Documented example of the user's input or rendered output.
+doc	docs/commands.md	localhost:8081	Documented example of the user's input or rendered output.
+doc	docs/configuration-contract.md	5432	Documented example of the user's input or rendered output.
+doc	docs/design/mcp-integration.md	localhost:5432	Documented example of the user's input or rendered output.
+doc	docs/module-manifests.md	3000	Documented example of the user's input or rendered output.
+doc	docs/module-manifests.md	8080	Documented example of the user's input or rendered output.
+doc	docs/module-manifests.md	9090	Documented example of the user's input or rendered output.
+doc	pkg/environments/environment.go	localhost:5001	Field documentation illustrates a local image registry address.
+doc	pkg/mcp/terminal_tools.go	localhost:10000	Historical comment identifies the obsolete fixed terminal listener.
+doc	pkg/web/go-grpc/http.go	127.0.0.1:10001	Address accessor documentation gives a REST address shape.
+doc	pkg/web/go-grpc/server.go	127.0.0.1:10000	Address accessor documentation gives a gRPC address shape.
+exclude	pkg/web/go-grpc/out/assets/*.js	*	Vite-generated embedded JavaScript. Its authored dashboard transport is checked under web/dashboard/src and CI rebuilds the bundle.
+external	pkg/delivery/signing/cloud_kms.go	https://cloudkms.googleapis.com	Public Google Cloud KMS service endpoint for Cloud KMS key versions.
+protocol	pkg/environments/environment.go	443	TLS default for an environment egress declaration without a port.
+protocol	pkg/gitops/remote.go	443	Internal HTTPS listener declared by the pinned Git server image; its published port is allocated by Docker.
+protocol	pkg/remotenetwork/remote_manager.go	443	Resolved external HTTPS ingress uses the standard TLS port.
+transport	cmd/agents/versions.go	net/http.DefaultClient.Do	OCI Distribution tags/list inventory for the operator's selected artifact registry.
+transport	cmd/agents/versions.go	net/http.NewRequestWithContext	OCI Distribution tags/list inventory for the operator's selected artifact registry.
+transport	cmd/ci/agent_versions.go	net/http.Client.Do	HEAD request verifies whether the release asset named by the agent manifest is downloadable.
+transport	cmd/ci/agent_versions.go	net/http.NewRequestWithContext	HEAD request verifies whether the release asset named by the agent manifest is downloadable.
+transport	cmd/common/daemon.go	net.DialTimeout	Short-lived TCP probe of the workspace's resolved daemon before constructing its generated CLI client.
+transport	cmd/common/endpoints.go	net.DialTimeout	Probe determines reachability of the resolved endpoint passed by the operator.
+transport	cmd/run/native_delivery_schedule_test.go	google.golang.org/grpc.NewClient	In-process client with a context-aware dialer tests gateway refusal and retry scheduling under virtual time.
+transport	cmd/test/source_test.go	google.golang.org/grpc.NewClient	In-process session handshake fixture uses its own dialer.
+transport	pkg/composition/acquisition.go	net/http.NewRequestWithContext	Download a verified artifact at its manifest URI through the artifact client's redirect and size policy.
+transport	pkg/composition/acquisition_oci_test.go	net/http.Client.Do	Wait for the test registry to require authentication on the published TLS endpoint before acquiring its artifact.
+transport	pkg/composition/acquisition_oci_test.go	net/http.NewRequestWithContext	Wait for the test registry to require authentication on the published TLS endpoint before acquiring its artifact.
+transport	pkg/composition/execution_test.go	google.golang.org/grpc.NewClient	Client of the isolated test subprocess at its delivered listening address.
+transport	pkg/composition/testdata/renderexecutor/main.go	net/http.DefaultClient.Do	Fixture executor fetches the input URI delivered by the test host.
+transport	pkg/composition/testdata/renderexecutor/main.go	net/http.NewRequestWithContext	Fixture executor fetches the input URI delivered by the test host.
+transport	pkg/control/run_dependency_integration_test.go	net.DialTimeout	Probe the real test dependency addresses before and after run teardown.
+transport	pkg/delivery/signing/cloud_kms.go	net/http.Client.Do	External Cloud KMS REST signing and verification transport.
+transport	pkg/delivery/signing/cloud_kms.go	net/http.NewRequest	External Cloud KMS REST signing and verification transport.
+transport	pkg/delivery/signing/vault_transit.go	net.Dialer.DialContext	Vault Transit signing transport, including the dialer that restricts insecure development connections to loopback.
+transport	pkg/delivery/signing/vault_transit.go	net/http.Client.Do	Vault Transit signing transport, including the dialer that restricts insecure development connections to loopback.
+transport	pkg/delivery/signing/vault_transit.go	net/http.NewRequest	Vault Transit signing transport, including the dialer that restricts insecure development connections to loopback.
+transport	pkg/deployments/local_cluster.go	net/http.DefaultClient.Do	Fetch the requested upstream installation manifest before verifying its image references.
+transport	pkg/deployments/local_cluster.go	net/http.NewRequestWithContext	Fetch the requested upstream installation manifest before verifying its image references.
+transport	pkg/gh/client.go	net/http.Client.Do	GitHub API client for repository metadata and release assets.
+transport	pkg/gh/client.go	net/http.NewRequestWithContext	GitHub API client for repository metadata and release assets.
+transport	pkg/gitops/native_applied.go	net/http.NewRequestWithContext	Read back a signed manifest from a legacy host's resolved HTTP delivery endpoint. Hosts declaring the composition interface use its generated client.
+transport	pkg/gitops/native_delivery.go	net/http.Client.Do	Legacy host protocol: send signed manifests, authenticate the fixture administrator and update the envelope through resolved HTTP endpoints. The composition interface uses the generated client.
+transport	pkg/gitops/native_delivery.go	net/http.NewRequestWithContext	Legacy host protocol: send signed manifests, authenticate the fixture administrator and update the envelope through resolved HTTP endpoints. The composition interface uses the generated client.
+transport	pkg/gitops/remote.go	net/http.Client.Do	Probe the TLS Git fetch remote published for the run and verify it advertises the selected revision.
+transport	pkg/gitops/remote.go	net/http.NewRequestWithContext	Probe the TLS Git fetch remote published for the run and verify it advertises the selected revision.
+transport	pkg/gitops/solution_test.go	google.golang.org/grpc.NewClient	In-memory solution transport includes the production enforcing interceptor under test.
+transport	pkg/librarystore/npm.go	net/http.Client.Do	npm registry packument reader, using the registry selected for library publication.
+transport	pkg/librarystore/npm.go	net/http.NewRequestWithContext	npm registry packument reader, using the registry selected for library publication.
+transport	pkg/localservice/manager.go	net.Dialer.DialContext	Perform the HTTP or TCP health check declared by the managed local service.
+transport	pkg/localservice/manager.go	net/http.DefaultClient.Do	Perform the HTTP or TCP health check declared by the managed local service.
+transport	pkg/localservice/manager.go	net/http.NewRequestWithContext	Perform the HTTP or TCP health check declared by the managed local service.
+transport	pkg/orchestration/grpc_endpoint.go	google.golang.org/grpc.NewClient	Open the shared gRPC transport to the resolved endpoint with the security mode declared for it.
+transport	pkg/orchestration/loopback.go	net.Dialer.DialContext	Validate loopback-only bindings by testing the instance's selected port on this machine's interfaces.
+transport	pkg/orchestration/readiness.go	net.Dialer.DialContext	Probe the transport or HTTP status declared for the endpoint acquired by this run.
+transport	pkg/orchestration/readiness.go	net/http.Client.Do	Probe the transport or HTTP status declared for the endpoint acquired by this run.
+transport	pkg/orchestration/readiness.go	net/http.NewRequestWithContext	Probe the transport or HTTP status declared for the endpoint acquired by this run.
+transport	pkg/orchestration/runner.go	net.DialTimeout	Check for competing listeners before handing the selected native port to the service.
+transport	pkg/platform/client.go	net/http.Client.Do	REST client for the CI workspace publication and deployment endpoints resolved from the composition.
+transport	pkg/platform/client.go	net/http.NewRequestWithContext	REST client for the CI workspace publication and deployment endpoints resolved from the composition.
+transport	pkg/portclaims/portclaims.go	net.DialTimeout	Check the availability of a candidate native port while acquiring a workspace claim.
+transport	pkg/provider/conformance/broker_test.go	net.Dialer.DialContext	The instrumented dialer records the destination actually selected by the broker under test.
+transport	pkg/provider/conformance/fixture_test.go	net/http.Client.Do	Exercise the reference provider fixture's HTTP wire protocol and inspect its raw responses.
+transport	pkg/provider/conformance/fixture_test.go	net/http.DefaultClient.Do	Exercise the reference provider fixture's HTTP wire protocol and inspect its raw responses.
+transport	pkg/provider/conformance/fixture_test.go	net/http.Get	Exercise the reference provider fixture's HTTP wire protocol and inspect its raw responses.
+transport	pkg/provider/conformance/fixture_test.go	net/http.NewRequest	Exercise the reference provider fixture's HTTP wire protocol and inspect its raw responses.
+transport	pkg/web/go-grpc/http_test.go	net/http.DefaultClient.Do	Exercise HTTP wire responses from the embedded dashboard server and its same-origin Connect endpoint.
+transport	pkg/web/go-grpc/http_test.go	net/http.Get	Exercise HTTP wire responses from the embedded dashboard server and its same-origin Connect endpoint.
+transport	pkg/web/go-grpc/http_test.go	net/http.NewRequest	Exercise HTTP wire responses from the embedded dashboard server and its same-origin Connect endpoint.
+transport	pkg/web/ownership_test.go	net.DialTimeout	Test control socket ownership by dialing the address actually bound by the server.
+transport	pkg/web/session_test.go	net.DialTimeout	Verify that the isolated Unix control socket is reachable only over the socket transport.
+transport	web/dashboard/src/api/connect.ts	fetch	Dashboard Connect transport for unary and streaming procedures on its own CLI origin.
+vector	cmd/common/browser_test.go	127.0.0.1:1234	Fixture value exercised by TestOpenBrowserRejectsNonLoopbackURL.
+vector	cmd/common/browser_test.go	http://127.0.0.1:1234	Fixture value exercised by TestValidateLoopbackURLRejectsNonHTTPOrNonLoopback.
+vector	cmd/common/browser_test.go	http://127.0.0.1:8080	Fixture value exercised by TestValidateLoopbackURLAcceptsLoopbackURLs.
+vector	cmd/common/browser_test.go	http://192.168.1.1:8080	Fixture value exercised by TestValidateLoopbackURLRejectsNonHTTPOrNonLoopback.
+vector	cmd/common/browser_test.go	http://localhost:3000	Fixture value exercised by TestValidateLoopbackURLAcceptsLoopbackURLs.
+vector	cmd/common/browser_test.go	https://127.0.0.1:8080	Fixture value exercised by TestValidateLoopbackURLRejectsNonHTTPOrNonLoopback.
+vector	cmd/common/endpoints_test.go	127.0.0.1:6690	Fixture value exercised by TestResolvedEndpointFromAddress.
+vector	cmd/common/endpoints_test.go	[::1]:8080	Fixture value exercised by TestResolvedEndpointFromAddress.
+vector	cmd/common/endpoints_test.go	http://[::1]:8080	Fixture value exercised by TestResolvedEndpointFromAddress.
+vector	cmd/common/endpoints_test.go	http://localhost:53231	Fixture value exercised by TestResolvedEndpointFromAddress.
+vector	cmd/common/endpoints_test.go	localhost:53231	Fixture value exercised by TestResolvedEndpointFromAddress.
+vector	cmd/companion/push_internal_test.go	localhost:5000	Fixture value exercised by TestRegistryPrivacyHint.
+vector	cmd/config/store_test.go	https://localhost:8080	Fixture value exercised by TestWriteAllowsNonSecretFileGitWouldTrack.
+vector	cmd/doctor_workspace_test.go	postgres://user@localhost:5432/db\n	Fixture value exercised by TestDoctorWorkspaceUnknownReferenceScheme.
+vector	cmd/environment/import_test.go	5432	Fixture value exercised by TestImportRejectsRemovedContractsWithoutWriting.
+vector	cmd/environment/import_test.go	8443	Fixture value exercised by TestImportCarriesGenericFieldsIntoExistingEnvironment.
+vector	cmd/run/overrides_test.go	postgres://u:p@h:5432/db?x=y	Fixture value exercised by TestParseSetOverrides.
+vector	cmd/service_test.go	127.0.0.1:8080	Fixture value exercised by TestServiceInstallOptionsRejectAmbiguousHealthAndEnvironment.
+vector	cmd/service_test.go	http://127.0.0.1:17400	Fixture value exercised by TestServiceInstallOptionsBuildTypedContract.
+vector	cmd/show/network_rendered_test.go	52893	Fixture value exercised by renderAccounts.
+vector	cmd/show/network_rendered_test.go	8080	Fixture value exercised by renderAccounts.
+vector	cmd/show/network_rendered_test.go	9090	Fixture value exercised by renderAccounts.
+vector	contracts/deployment/testdata/base.json	8080	Serialized input or golden output consumed by the testdata fixture tests.
+vector	contracts/deployment/testdata/mutations.json	443	Serialized input or golden output consumed by the testdata fixture tests.
+vector	contracts/deployment/testdata/mutations.json	8080	Serialized input or golden output consumed by the testdata fixture tests.
+vector	internal/testenv/testenv_test.go	localhost:1	Fixture value exercised by testenv_test.
+vector	pkg/cliupdate/service_test.go	https://github.com	Fixture value exercised by TestServiceCheckMapsCLIReleaseRequest.
+vector	pkg/control/deploy_test.go	https://127.0.0.1:6443	Fixture value exercised by TestDeployResultIncludesEveryRenderedTreeAndExactTarget.
+vector	pkg/deployments/completion_test.go	https://127.0.0.1:6443	Fixture value exercised by TestOwnedResourcesFallBackToTheNamespaceApplyUses.
+vector	pkg/deployments/composition_target_test.go	http://localhost:6443	Fixture value exercised by TestCompositionTargetTLSRejectsUnauthenticatedRouting.
+vector	pkg/deployments/composition_target_test.go	https://127.0.0.1:6443	Fixture value exercised by TestCompositionTargetIdentityBindsTheLiveNamespace.
+vector	pkg/deployments/composition_target_test.go	https://localhost:6443	Fixture value exercised by TestCompositionTargetTLSRejectsUnauthenticatedRouting.
+vector	pkg/deployments/composition_target_test.go	localhost:6443	Fixture value exercised by TestCompositionTargetTLSRejectsUnauthenticatedRouting.
+vector	pkg/deployments/kubernetes_test.go	https://127.0.0.1:6443	Fixture value exercised by kubeconfigDocumentInNamespace.
+vector	pkg/deployments/kubernetes_test.go	https://127.0.0.1:6553	Fixture value exercised by TestVerifyLocalK3dTargetRejectsMismatchedKubeconfigServer.
+vector	pkg/deployments/kubernetes_test.go	https://127.0.0.1:7443	Fixture value exercised by TestKubernetesApplyRejectsContextSwapAfterValidation.
+vector	pkg/deploysecrets/rotate_test.go	clickhouse://evidence:	Fixture value exercised by TestRotateFindsAPercentEncodedPassword.
+vector	pkg/environments/carried_test.go	5432	Fixture value exercised by TestManagedServiceCarriesReadOnlyPrincipals.
+vector	pkg/environments/carried_test.go	6379	Fixture value exercised by carried_test.
+vector	pkg/environments/cell_test.go	8443	Fixture value exercised by TestEgressGroupCarriesExactlyTheServicesDeclaredHosts.
+vector	pkg/environments/coordinate_contract_test.go	8443	Fixture value exercised by TestCoordinateContractRejectsProducerInventory.
+vector	pkg/environments/coordinate_contract_test.go	9443	Fixture value exercised by TestCoordinateContractRejectsInvalidDeclarations.
+vector	pkg/environments/environment_test.go	6432	Fixture value exercised by TestEnvironmentServiceConfigLoadsFromWorkspace.
+vector	pkg/environments/excluded_services_test.go	8200	Fixture value exercised by TestExcludeServicesRefusesWhatStillConsumesIt.
+vector	pkg/environments/managed_service_test.go	6379	Fixture value exercised by managedServicesDeclaration.
+vector	pkg/environments/registry_pull_test.go	localhost:5001	Fixture value exercised by TestPullRepositoryReadsTheRegistryThroughItsMirror.
+vector	pkg/environments/telemetry_test.go	http://collector.observability.svc:4318	Fixture value exercised by TestTelemetryCarriersNameTheServiceAndItsEnvironment.
+vector	pkg/environments/telemetry_test.go	http://localhost:4317	Fixture value exercised by TestTelemetryCarriersNameTheServiceAndItsEnvironment.
+vector	pkg/environments/telemetry_test.go	https://otel.example	Fixture value exercised by TestTelemetryRefusesWhatAServiceCannotDial.
+vector	pkg/environments/telemetry_test.go	https://otel.example:443	Fixture value exercised by TestTelemetryRefusesWhatAServiceCannotDial.
+vector	pkg/environments/telemetry_test.go	https://otel.internal.ops.example:443	Fixture value exercised by TestTelemetryRefusesWhatAServiceCannotDial.
+vector	pkg/environments/telemetry_test.go	localhost:4317	Fixture value exercised by TestTelemetryCarriersNameTheServiceAndItsEnvironment.
+vector	pkg/environments/testdata/coordinates/config-injection.json	6432	Serialized input or golden output consumed by the coordinates fixture tests.
+vector	pkg/environments/testdata/coordinates/managed-identity.json	8443	Serialized input or golden output consumed by the coordinates fixture tests.
+vector	pkg/environments/testdata/coordinates/password-auth.json	8443	Serialized input or golden output consumed by the coordinates fixture tests.
+vector	pkg/environments/testdata/coordinates/password-auth.json	9443	Serialized input or golden output consumed by the coordinates fixture tests.
+vector	pkg/gitops/cell_scope_test.go	8080	Fixture value exercised by TestAProviderPromotionKeepsEveryOtherCallersEdge.
+vector	pkg/gitops/cell_scope_test.go	9090	Fixture value exercised by scopeCell.
+vector	pkg/gitops/cell_test.go	3000	Fixture value exercised by TestCellFileInventoriesEveryRenderedWorkload.
+vector	pkg/gitops/cell_test.go	443	Fixture value exercised by TestCellFileInventoriesEveryRenderedWorkload.
+vector	pkg/gitops/cell_test.go	5432	Fixture value exercised by writeCellWorkspace.
+vector	pkg/gitops/cell_test.go	8080	Fixture value exercised by TestCellFileInventoriesEveryRenderedWorkload.
+vector	pkg/gitops/cell_test.go	8443	Fixture value exercised by TestCellFileInventoriesEveryRenderedWorkload.
+vector	pkg/gitops/cell_test.go	9090	Fixture value exercised by TestCellFileInventoriesEveryRenderedWorkload.
+vector	pkg/gitops/cell_test.go	http://api.acme-shop.svc.cluster.local:9090	Fixture value exercised by TestCellFileDeclaresTheCarrierOfEveryModuleThatRendersAManifest.
+vector	pkg/gitops/cellfile/cellfile_test.go	8080	Fixture value exercised by TestTheCellFileRoundTripsThroughItsOwnReader.
+vector	pkg/gitops/configuration_digest_test.go	postgres://u:first-password@db/x	Fixture value exercised by TestASecretValueNeverEntersTheDigest.
+vector	pkg/gitops/configuration_digest_test.go	postgres://u:second-password@db/x	Fixture value exercised by TestASecretValueNeverEntersTheDigest.
+vector	pkg/gitops/configuration_templates_test.go	postgresql://codefly_runtime_ro:{{	Fixture value exercised by TestConsumerExternalSecretAssemblesProducerTemplatesFromPrimitives.
+vector	pkg/gitops/configuration_templates_test.go	postgresql://codefly_runtime_rw:	Fixture value exercised by TestTemplateReferencingAKeyTheProducerDoesNotReadIsRefused.
+vector	pkg/gitops/configuration_templates_test.go	postgresql://codefly_runtime_rw:{{	Fixture value exercised by TestConsumerExternalSecretAssemblesProducerTemplatesFromPrimitives.
+vector	pkg/gitops/configuration_templates_test.go	postgresql://leaked	Fixture value exercised by TestCollectRenderTemplatesRefusesMalformedDeclarations.
+vector	pkg/gitops/configuration_templates_test.go	postgresql://x@y/z	Fixture value exercised by TestCollectRenderTemplatesRefusesMalformedDeclarations.
+vector	pkg/gitops/container_ports_render_test.go	19043	Fixture value exercised by TestRenderModuleWithoutDeclarationsIsByteIdentical.
+vector	pkg/gitops/container_ports_render_test.go	5432	Fixture value exercised by fakeAgentTree.
+vector	pkg/gitops/container_ports_render_test.go	8080	Fixture value exercised by fakeGoGrpcPorts.
+vector	pkg/gitops/container_ports_render_test.go	9090	Fixture value exercised by fakeGoGrpcPorts.
+vector	pkg/gitops/container_ports_test.go	41000	Fixture value exercised by TestRenderedContainerPortsRefusesAmbiguousOrUnresolvableTargets.
+vector	pkg/gitops/container_ports_test.go	41001	Fixture value exercised by writeUnit.
+vector	pkg/gitops/container_ports_test.go	6379	Fixture value exercised by TestRenderedContainerPortsRefusesAmbiguousOrUnresolvableTargets.
+vector	pkg/gitops/container_ports_test.go	6380	Fixture value exercised by writeUnit.
+vector	pkg/gitops/container_ports_test.go	6390	Fixture value exercised by TestRenderedContainerPortsRefusesAmbiguousOrUnresolvableTargets.
+vector	pkg/gitops/container_ports_test.go	7000	Fixture value exercised by TestRenderedContainerPortsHonoursTheEnvironmentOverlay.
+vector	pkg/gitops/container_ports_test.go	8080	Fixture value exercised by TestRenderedContainerPortsRefusesAmbiguousOrUnresolvableTargets.
+vector	pkg/gitops/container_ports_test.go	9999	Fixture value exercised by writeUnit.
+vector	pkg/gitops/delivery_jobs_test.go	https://accounts.platform.svc.cluster.local:8443	Fixture value exercised by testDeliveryTarget.
+vector	pkg/gitops/delivery_target_test.go	http://accounts.acme-platform.svc.cluster.local:8080	Fixture value exercised by TestDeliveryTargetIsResolvedFromTheCompositionNeverDeclared.
+vector	pkg/gitops/delivery_target_test.go	https://accounts.acme-platform.svc.cluster.local:8080	Fixture value exercised by TestDeliveryTargetIsResolvedFromTheCompositionNeverDeclared.
+vector	pkg/gitops/excluded_services_test.go	8443	Fixture value exercised by withdrawnCellWorkspace.
+vector	pkg/gitops/hosted_workspace_test.go	5432	Fixture value exercised by writeHostedWorkspace.
+vector	pkg/gitops/injection_projection_test.go	http://auth-gateway.example.svc.cluster.local:8080	Fixture value exercised by TestDerivedInjectionRefusesACredentialAsAPublicValue.
+vector	pkg/gitops/injection_projection_test.go	http://backend.example-quill.svc.cluster.local:8080	Fixture value exercised by TestRenderInjectionsJoinSelfEndpoints.
+vector	pkg/gitops/injection_projection_test.go	http://documents.example-documents.svc.cluster.local:8080	Fixture value exercised by TestDerivedInjectionRendersPublicValuesAndSecretReferencesOnly.
+vector	pkg/gitops/local_delivery_test.go	http://host.payments.svc.cluster.local:8080	Fixture value exercised by TestLocalPublishSignsAsTheDeveloperAndDeliversThroughTheJobs.
+vector	pkg/gitops/local_delivery_test.go	http://host:8080	Fixture value exercised by TestDeliveryReceiptsAreTheJobsAnswers.
+vector	pkg/gitops/managed_identity_test.go	5432	Fixture value exercised by managedIdentityService.
+vector	pkg/gitops/managed_unit_admission_test.go	6379	Fixture value exercised by TestValidateModuleUnitsAdmitsBareManagedEntryForEveryModule.
+vector	pkg/gitops/mesh_edges_test.go	8080	Fixture value exercised by TestAServiceRenderingANonServingWorkloadReachesItself.
+vector	pkg/gitops/mesh_edges_test.go	8081	Fixture value exercised by TestMeshEdgesAreTheCompositionsDeclaredReach.
+vector	pkg/gitops/mesh_edges_test.go	8082	Fixture value exercised by TestAServiceRenderingANonServingWorkloadReachesItself.
+vector	pkg/gitops/mesh_edges_test.go	9090	Fixture value exercised by TestAServiceRenderingANonServingWorkloadReachesItself.
+vector	pkg/gitops/mesh_gateway_service_test.go	80	Fixture value exercised by gatewayMeshRecord.
+vector	pkg/gitops/mesh_gateway_service_test.go	8080	Fixture value exercised by gatewayMeshRecord.
+vector	pkg/gitops/mesh_gateway_service_test.go	8081	Fixture value exercised by gatewayMeshRecord.
+vector	pkg/gitops/mesh_gateway_service_test.go	8082	Fixture value exercised by gatewayHopEdge.
+vector	pkg/gitops/mesh_gateway_service_test.go	81	Fixture value exercised by gatewayMeshRecord.
+vector	pkg/gitops/mesh_gateway_service_test.go	82	Fixture value exercised by gatewayHopEdge.
+vector	pkg/gitops/module_bundle_test.go	5432	Fixture value exercised by TestTransportNeutralModuleWorkspaceCarriesModuleOwnedKeys.
+vector	pkg/gitops/module_bundle_test.go	6379	Fixture value exercised by TestTransportNeutralModuleWorkspaceScopesManagedServicesToTheModule.
+vector	pkg/gitops/module_manifest_reading_test.go	http://admin.crm.svc.cluster.local:8080	Fixture value exercised by TestRoutedEndpointsCarryTheirAddress.
+vector	pkg/gitops/module_manifest_reading_test.go	http://api.crm.svc.cluster.local:8080	Fixture value exercised by TestRoutedEndpointsCarryTheirAddress.
+vector	pkg/gitops/module_manifest_test.go	http://api.crm.svc.cluster.local:9090	Fixture value exercised by testHost.
+vector	pkg/gitops/native_delivery_test.go	127.0.0.1:50696	Fixture value exercised by TestANativeManifestListsEveryStartedIdentityWorkload.
+vector	pkg/gitops/native_delivery_test.go	http://127.0.0.1:50695	Fixture value exercised by TestANativeManifestListsEveryStartedIdentityWorkload.
+vector	pkg/gitops/native_delivery_test.go	http://127.0.0.1:50697	Fixture value exercised by TestANativeManifestRoutesOnlyToTheModulesWorkloads.
+vector	pkg/gitops/paired_delivery_job_test.go	http://accounts.platform.svc.cluster.local:8081	Fixture value exercised by compositionTarget.
+vector	pkg/gitops/paired_manifest_wire_test.go	http://api.shop.svc.cluster.local:9090	Fixture value exercised by wireManifest.
+vector	pkg/gitops/publish_delivery_test.go	http://api.crm.svc.cluster.local:9191	Fixture value exercised by TestRollbackResettlesWhatItRestores.
+vector	pkg/gitops/publish_endpoints_test.go	http://api.crm.svc.cluster.local:9191	Fixture value exercised by TestPublishSignsTheAddressOfEveryRoutedEndpoint.
+vector	pkg/gitops/publish_mesh_edges_test.go	8080	Fixture value exercised by TestPublishCarriesTheRendersMeshEdges.
+vector	pkg/gitops/publish_test.go	http://host.payments.svc.cluster.local:8080	Fixture value exercised by TestLocalGitopsPublishDeliversSignedCarriersAndTheJob.
+vector	pkg/gitops/refresh_telemetry_test.go	https://new.example:443	Fixture value exercised by TestRefreshDeliveredTelemetryKeepsServiceSnapshot.
+vector	pkg/gitops/refresh_telemetry_test.go	https://next.example:443	Fixture value exercised by TestRefreshRefusesChangingAnotherServiceIdentity.
+vector	pkg/gitops/remote_test.go	127.0.0.1:55555	Fixture value exercised by TestDockerRunArgsEncodeInvariants.
+vector	pkg/gitops/remote_test.go	32788	Fixture value exercised by TestAuditStateFindsAWildcardPublishedBinding.
+vector	pkg/gitops/remote_test.go	443	Fixture value exercised by ownedState.
+vector	pkg/gitops/remote_test.go	49221	Fixture value exercised by TestLoopbackHostPort.
+vector	pkg/gitops/remote_test.go	50000	Fixture value exercised by ownedState.
+vector	pkg/gitops/remote_test.go	55555	Fixture value exercised by TestDockerRunArgsEncodeInvariants.
+vector	pkg/gitops/render_credential_key_test.go	http://auth-gateway.saas.svc.cluster.local:8081	Fixture value exercised by TestRenderGuardIgnoresCarrierStructure.
+vector	pkg/gitops/runnable_grants_test.go	http://items-connect.owner:8081	Fixture value exercised by preparedValue.
+vector	pkg/gitops/service_mesh_test.go	8080	Fixture value exercised by serviceUnit.
+vector	pkg/gitops/testdata/module-manifest.golden.yaml	http://api.crm.svc.cluster.local:9090	Serialized input or golden output consumed by the testdata fixture tests.
+vector	pkg/gitops/testdata/paired-manifest-wire.golden	http://api.shop.svc.cluster.local:9090	Serialized input or golden output consumed by the testdata fixture tests.
+vector	pkg/imagedigest/imagedigest_test.go	localhost:5000	Fixture value exercised by TestRegistryReferencesResolveAsDockerDoes.
+vector	pkg/librarystore/npm_test.go	127.0.0.1:12345	Fixture value exercised by TestRegistryHost.
+vector	pkg/librarystore/npm_test.go	http://127.0.0.1:12345	Fixture value exercised by TestRegistryHost.
+vector	pkg/orchestration/adopted_container_ports_test.go	127.0.0.1:5432	Fixture value exercised by TestPublishesAddressIsPerLoopbackFamily.
+vector	pkg/orchestration/adopted_container_ports_test.go	5432	Fixture value exercised by TestPublishesAddressIsPerLoopbackFamily.
+vector	pkg/orchestration/adopted_container_ports_test.go	[::1]:5432	Fixture value exercised by TestPublishesAddressIsPerLoopbackFamily.
+vector	pkg/orchestration/adopted_container_ports_test.go	localhost:5432	Fixture value exercised by TestPublishesAddressIsPerLoopbackFamily.
+vector	pkg/orchestration/api_reference_export_boundary_test.go	http://admin:9090	Fixture value exercised by TestTwoReferencesOverDistinctAPIsResolve.
+vector	pkg/orchestration/api_reference_export_boundary_test.go	http://api:8080	Fixture value exercised by TestAnAPINameReferenceCannotResolveToAnEndpointTheConsumerMayNotReach.
+vector	pkg/orchestration/api_reference_export_boundary_test.go	http://grpc:9090	Fixture value exercised by TestNoOrderingLetsASiblingAnswerAReferenceThatNamedAnother.
+vector	pkg/orchestration/api_reference_export_boundary_test.go	http://localhost:1111	Fixture value exercised by TestASiblingWithNoAddressIsNotACompetingAnswer.
+vector	pkg/orchestration/api_reference_export_boundary_test.go	http://localhost:2222	Fixture value exercised by TestASiblingWithNoAddressIsNotACompetingAnswer.
+vector	pkg/orchestration/api_reference_export_boundary_test.go	http://localhost:3333	Fixture value exercised by TestNoOrderingLetsASiblingAnswerAReferenceThatNamedAnother.
+vector	pkg/orchestration/api_reference_export_boundary_test.go	http://localhost:4444	Fixture value exercised by TestTheProducersManifestDecidesVisibilityNotThePublishedMapping.
+vector	pkg/orchestration/api_reference_export_boundary_test.go	localhost:2222	Fixture value exercised by TestASiblingWithNoAddressIsNotACompetingAnswer.
+vector	pkg/orchestration/api_reference_export_boundary_test.go	localhost:3333	Fixture value exercised by TestNoOrderingLetsASiblingAnswerAReferenceThatNamedAnother.
+vector	pkg/orchestration/builder_deploy_test.go	127.0.0.1:6443	Fixture value exercised by TestNamespaceProbeResultDistinguishesMissingFromUnreachable.
+vector	pkg/orchestration/builder_deploy_test.go	postgres://credential-bearing-value	Fixture value exercised by TestPromotableDeploymentInputsPromoteCredentialURLsAsReferences.
+vector	pkg/orchestration/environment_test.go	localhost:5001	Fixture value exercised by TestSelectEnvironmentOverridesDoNotMutateWorkspace.
+vector	pkg/orchestration/excluded_root_output_env_test.go	http://localhost:10650	Fixture value exercised by excludedRootVisibilityFlow.
+vector	pkg/orchestration/excluded_root_output_env_test.go	postgres://buildonly	Fixture value exercised by TestOutputEnvOmitsBuildOnlyDependencyCredentials.
+vector	pkg/orchestration/excluded_root_output_env_test.go	postgres://runtime	Fixture value exercised by TestOutputEnvOmitsBuildOnlyDependencyCredentials.
+vector	pkg/orchestration/flow_address_test.go	http://frontend:3000	Fixture value exercised by TestGetAddressForEndpointRejectsContainerOnlyMapping.
+vector	pkg/orchestration/flow_address_test.go	http://host.docker.internal:3000	Fixture value exercised by TestGetAddressForEndpointPrefersHostNativeMapping.
+vector	pkg/orchestration/flow_address_test.go	http://localhost:53231	Fixture value exercised by TestGetAddressForEndpointPrefersHostNativeMapping.
+vector	pkg/orchestration/grpc_endpoint_test.go	host.docker.internal:7000	Fixture value exercised by TestGRPCEndpointTargetIsTheNativeInstanceWithItsDeclaredTransport.
+vector	pkg/orchestration/grpc_endpoint_test.go	http://localhost:7003	Fixture value exercised by TestGRPCEndpointTargetIsTheNativeInstanceWithItsDeclaredTransport.
+vector	pkg/orchestration/grpc_endpoint_test.go	http://localhost:7004	Fixture value exercised by TestGRPCEndpointTargetIsTheNativeInstanceWithItsDeclaredTransport.
+vector	pkg/orchestration/grpc_endpoint_test.go	https://localhost:7002	Fixture value exercised by TestGRPCEndpointTargetIsTheNativeInstanceWithItsDeclaredTransport.
+vector	pkg/orchestration/grpc_endpoint_test.go	https://localhost:7005	Fixture value exercised by TestGRPCEndpointTargetIsTheNativeInstanceWithItsDeclaredTransport.
+vector	pkg/orchestration/grpc_endpoint_test.go	localhost:7001	Fixture value exercised by TestGRPCEndpointTargetIsTheNativeInstanceWithItsDeclaredTransport.
+vector	pkg/orchestration/grpc_endpoint_test.go	localhost:7002	Fixture value exercised by TestGRPCEndpointTargetIsTheNativeInstanceWithItsDeclaredTransport.
+vector	pkg/orchestration/grpc_endpoint_test.go	localhost:7004	Fixture value exercised by TestGRPCEndpointTargetIsTheNativeInstanceWithItsDeclaredTransport.
+vector	pkg/orchestration/grpc_endpoint_test.go	localhost:7005	Fixture value exercised by TestGRPCEndpointTargetIsTheNativeInstanceWithItsDeclaredTransport.
+vector	pkg/orchestration/managed_service_declaration_test.go	5432	Fixture value exercised by managedStoreEnvironment.
+vector	pkg/orchestration/managed_service_flow_test.go	6379	Fixture value exercised by ambiguousManagedWorkspace.
+vector	pkg/orchestration/module_interface_derivation_test.go	localhost:14311	Fixture value exercised by TestTheModuleInterfaceDecidesReachAndNotTheService.
+vector	pkg/orchestration/reference_answer_verification_test.go	:9090	Fixture value exercised by TestNoCompositionAnswersAReferenceWithAnEndpointItDidNotName.
+vector	pkg/orchestration/reference_answer_verification_test.go	http://localhost:1111	Fixture value exercised by TestNoCompositionAnswersAReferenceWithAnEndpointItDidNotName.
+vector	pkg/orchestration/reference_answer_verification_test.go	http://localhost:2222	Fixture value exercised by TestNoCompositionAnswersAReferenceWithAnEndpointItDidNotName.
+vector	pkg/orchestration/reference_answer_verification_test.go	http://localhost:3333	Fixture value exercised by TestNoCompositionAnswersAReferenceWithAnEndpointItDidNotName.
+vector	pkg/orchestration/reference_answer_verification_test.go	http://localhost:4444	Fixture value exercised by TestNoCompositionAnswersAReferenceWithAnEndpointItDidNotName.
+vector	pkg/orchestration/registry_mirror_test.go	localhost:5001	Fixture value exercised by TestADeclaredMirrorIsHeldToARegistryReference.
+vector	pkg/orchestration/root_group_reference_validity_test.go	localhost:38342	Fixture value exercised by TestAWorldWithNoWorkspaceRefusesToResolveAReferenceBearingGroup.
+vector	pkg/orchestration/runner_output_env_test.go	http://localhost:10650	Fixture value exercised by dependencyMappingOf.
+vector	pkg/orchestration/runner_output_env_test.go	http://localhost:18982	Fixture value exercised by TestAppendRuntimeEnvironmentToFileIncludesSDKDiscoveryCapabilities.
+vector	pkg/orchestration/runner_output_env_test.go	postgres://runtime	Fixture value exercised by TestServiceProcessOutputEnvWritesDependencyConfigsOncePerRun.
+vector	pkg/orchestration/runner_output_env_test.go	postgres://runtime\n	Fixture value exercised by TestAppendServiceProcessConfigurationsToFileIncludesSecretsAndFiltersDependencies.
+vector	pkg/orchestration/runner_output_env_test.go	redis://container	Fixture value exercised by TestAppendServiceProcessConfigurationsToFileIncludesSecretsAndFiltersDependencies.
+vector	pkg/orchestration/runner_reload_addresses_test.go	http://127.0.0.1:50695	Fixture value exercised by TestTheOutputEnvironmentFileKeepsOneValuePerKey.
+vector	pkg/orchestration/runner_reload_addresses_test.go	http://127.0.0.1:55634	Fixture value exercised by TestTheOutputEnvironmentFileKeepsOneValuePerKey.
+vector	pkg/orchestration/runner_test.go	127.0.0.1:5432	Fixture value exercised by TestHolderPIDNamesTheListenerOnTheAddressThatAnswered.
+vector	pkg/orchestration/runner_test.go	127.0.0.1:7000	Fixture value exercised by TestHolderPIDNamesTheListenerOnTheAddressThatAnswered.
+vector	pkg/orchestration/runner_test.go	5432	Fixture value exercised by TestHolderPIDNamesTheListenerOnTheAddressThatAnswered.
+vector	pkg/orchestration/runner_test.go	6000	Fixture value exercised by TestHolderPIDNamesTheListenerOnTheAddressThatAnswered.
+vector	pkg/orchestration/runner_test.go	[::1]:5432	Fixture value exercised by TestHolderPIDNamesTheListenerOnTheAddressThatAnswered.
+vector	pkg/orchestration/runner_test.go	[::1]:6000	Fixture value exercised by TestHolderPIDNamesTheListenerOnTheAddressThatAnswered.
+vector	pkg/orchestration/runner_workspace_configurations_test.go	http://auth-gateway.platform-acme-saas.svc.cluster.local:8080	Fixture value exercised by TestWorkspaceConfigurationsForResolvesEndpointsFromConsumerMappings.
+vector	pkg/orchestration/runner_workspace_configurations_test.go	http://localhost:10650	Fixture value exercised by TestWorkspaceConfigurationsForResolvesReferencedProducersOfTheRun.
+vector	pkg/orchestration/runner_workspace_configurations_test.go	http://localhost:38342	Fixture value exercised by TestWorkspaceConfigurationsForResolvesEndpointsFromConsumerMappings.
+vector	pkg/orchestration/runner_workspace_configurations_test.go	localhost:38342	Fixture value exercised by TestWorkspaceConfigurationsForResolvesEndpointsFromConsumerMappings.
+vector	pkg/orchestration/runner_workspace_configurations_test.go	postgres://db	Fixture value exercised by TestWorkspaceConfigurationsForExcludesProfiledConfigurations.
+vector	pkg/orchestration/self_endpoint_test.go	host.docker.internal:8080	Fixture value exercised by TestRunnerOverridesLetAnExplicitSetWinOverTheSelfEndpoint.
+vector	pkg/orchestration/self_endpoint_test.go	host.docker.internal:8081	Fixture value exercised by TestRunnerOverridesCarryTheSelfEndpointAtInitAndStart.
+vector	pkg/orchestration/self_endpoint_test.go	http://backend.example-quill.svc.cluster.local:8080	Fixture value exercised by TestSelfEndpointCarriesTheRequestedAccessNotTheListenAddress.
+vector	pkg/orchestration/self_endpoint_test.go	http://localhost:4317	Fixture value exercised by TestNativeRunDeliversTheEnvironmentsTelemetryCarriers.
+vector	pkg/orchestration/self_endpoint_test.go	localhost:4317	Fixture value exercised by TestNativeRunDeliversTheEnvironmentsTelemetryCarriers.
+vector	pkg/orchestration/self_endpoint_test.go	localhost:8080	Fixture value exercised by TestRunnerOverridesLetAnExplicitSetWinOverTheSelfEndpoint.
+vector	pkg/orchestration/self_endpoint_test.go	localhost:8081	Fixture value exercised by TestRunnerOverridesCarryTheSelfEndpointAtInitAndStart.
+vector	pkg/orchestration/self_endpoint_test.go	localhost:9090	Fixture value exercised by TestSelfEndpointUsesCoresCarrierName.
+vector	pkg/orchestration/workspace_configurations_egress_test.go	8443	Fixture value exercised by egressDeclaration.
+vector	pkg/processgroup/orphans_test.go	8080	Fixture value exercised by TestIsNativeServiceCommand.
+vector	pkg/provider/conformance/broker_test.go	8080	Fixture value exercised by newBrokerHarness.
+vector	pkg/provider/conformance/testdata/provider.codefly.yaml	http://localhost:8080	Serialized input or golden output consumed by the testdata fixture tests.
+vector	pkg/provider/validate_test.go	localhost:5432	Fixture value exercised by TestValidateBinding_Findings.
+vector	pkg/remotenetwork/ports_pin_test.go	443	Fixture value exercised by TestRemoteManagerPinsMultiEndpointPorts.
+vector	pkg/remotenetwork/ports_pin_test.go	7443	Fixture value exercised by TestRemoteManagerPinsMultiEndpointPorts.
+vector	pkg/remotenetwork/ports_pin_test.go	http://accounts.platform.svc.cluster.local:4871	Fixture value exercised by TestRemoteManagerPinsMultiEndpointPorts.
+vector	pkg/remotenetwork/ports_pin_test.go	http://accounts.platform.svc.cluster.local:8080	Fixture value exercised by TestRemoteManagerPinsMultiEndpointPorts.
+vector	pkg/remotenetwork/ports_pin_test.go	http://accounts.platform.svc.cluster.local:8081	Fixture value exercised by TestRemoteManagerPinsMultiEndpointPorts.
+vector	pkg/remotenetwork/ports_pin_test.go	http://accounts.platform.svc.cluster.local:8082	Fixture value exercised by TestRemoteManagerPinsMultiEndpointPorts.
+vector	pkg/remotenetwork/remote_manager_test.go	5432	Fixture value exercised by TestRemoteManagerManagedServiceOfTheNamedModuleIsNotInCluster.
+vector	pkg/remotenetwork/remote_manager_test.go	8443	Fixture value exercised by TestRemoteManagerExternalHostPrefersDeclaredDNS.
+vector	pkg/remotenetwork/remote_manager_test.go	https://model.namespace.svc.cluster.local:8443	Fixture value exercised by TestKubernetesServicePreservesDeclaredTLS.
+vector	pkg/routing/routing_test.go	7420	Fixture value exercised by TestGatewayAPIMultipleEndpointsKeepDistinctPorts.
+vector	pkg/routing/routing_test.go	8080	Fixture value exercised by TestIstioEmitsOneVirtualServicePerEndpoint.
+vector	pkg/routing/routing_test.go	9090	Fixture value exercised by validExposure.
+vector	pkg/web/web_test.go	127.0.0.1:10000	Fixture value exercised by TestLoopbackEndpointDoesNotExposeCLIServer.

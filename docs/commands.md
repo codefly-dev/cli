@@ -5014,6 +5014,13 @@ codefly mcp tools   # List available MCP tools
 
 ## CI/CD
 
+`codefly ci push` and `codefly ci deploy` read the direct platform
+REST service's base URL from the `platform/workspace-url` workspace
+configuration through the Codefly Go SDK. When running through a gateway
+(`GATEWAY` is set), deliver
+its base URL as the `platform/gateway-url` workspace configuration. The
+gateway path includes the module and service names.
+
 ### `codefly ci`
 
 CI pipeline commands for automated environments.

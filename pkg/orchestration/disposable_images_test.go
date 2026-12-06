@@ -17,7 +17,6 @@ import (
 	"github.com/codefly-dev/core/services"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -113,7 +112,7 @@ func disposableBuilder(t *testing.T, p *disposableRecipePeer) (*Builder, *imageC
 	b := localRuntimeBuilder(t, h)
 	server := grpc.NewServer()
 	builderv1.RegisterBuilderServer(server, p)
-	conn, err := grpc.NewClient(serveGRPC(t, server), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := GRPCTarget{Address: serveGRPC(t, server)}.Dial()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	b.instance.Builder = &services.BuilderInstance{Instance: b.instance, Builder: &coreservices.BuilderAgent{BuilderClient: builderv1.NewBuilderClient(conn)}}

@@ -15,7 +15,6 @@ import (
 	coreservices "github.com/codefly-dev/core/services"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 // edge builds the graph's own convention for "consumer depends on dependency":
@@ -202,7 +201,7 @@ func serveTeardownAgent(t *testing.T, unique string, agent *teardownAgent) *Mana
 	runtimev1.RegisterRuntimeServer(server, agent)
 	go func() { _ = server.Serve(listener) }()
 
-	connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	connection, err := GRPCTarget{Address: listener.Addr().String()}.Dial()
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_ = connection.Close()

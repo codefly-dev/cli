@@ -5,12 +5,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/codefly-dev/cli/pkg/orchestration"
+
 	cli "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
 	"github.com/codefly-dev/core/sdk/session"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 )
 
@@ -31,7 +31,7 @@ func TestSessionHandshakeUsesOwnedUnixSocketAndRejectsForeignSessions(t *testing
 	go server.gRPC.Serve(listener)
 	defer server.gRPC.Stop()
 	defer server.Close()
-	conn, err := grpc.NewClient(control.Target(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := orchestration.GRPCTarget{Address: control.Target()}.Dial()
 	require.NoError(t, err)
 	defer conn.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -66,7 +66,7 @@ func TestSessionHandshakeUsesOwnedUnixSocketAndRejectsForeignSessions(t *testing
 	go public.gRPC.Serve(tcp)
 	defer public.gRPC.Stop()
 	defer public.Close()
-	publicConn, err := grpc.NewClient(tcp.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	publicConn, err := orchestration.GRPCTarget{Address: tcp.Addr().String()}.Dial()
 	require.NoError(t, err)
 	defer publicConn.Close()
 	_, err = cli.NewCLIClient(publicConn).SessionHandshake(ctx, request)

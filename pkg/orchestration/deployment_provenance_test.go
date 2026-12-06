@@ -17,7 +17,6 @@ import (
 	"github.com/codefly-dev/core/services"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -82,7 +81,7 @@ func TestDeploymentRequestCarriesRenderingComposition(t *testing.T) {
 			peer := &provenanceBuilderPeer{requests: make(chan *builderv1.DeploymentRequest, 3)}
 			server := grpc.NewServer()
 			builderv1.RegisterBuilderServer(server, peer)
-			conn, err := grpc.NewClient(serveGRPC(t, server), grpc.WithTransportCredentials(insecure.NewCredentials()))
+			conn, err := GRPCTarget{Address: serveGRPC(t, server)}.Dial()
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = conn.Close() })
 			instance := &services.Instance{

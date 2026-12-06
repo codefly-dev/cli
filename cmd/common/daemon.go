@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codefly-dev/cli/pkg/orchestration"
+
 	cliv1 "github.com/codefly-dev/core/generated/go/codefly/cli/v1"
 	"github.com/codefly-dev/core/network"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -28,7 +28,7 @@ func DialDaemon(workspaceName, namingScope string) (cliv1.CLIClient, func()) {
 		return nil, nil
 	}
 	_ = probe.Close()
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := orchestration.GRPCTarget{Address: addr}.Dial()
 	if err != nil {
 		return nil, nil
 	}

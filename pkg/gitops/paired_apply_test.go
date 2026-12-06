@@ -2,20 +2,19 @@ package gitops
 
 import (
 	"context"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	agenttesting "github.com/codefly-dev/core/agents/testing"
+
 	solutionhost "github.com/codefly-dev/authority/libraries/solutionhost/go"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -49,18 +48,16 @@ func (h *applyHost) ApplyManifest(_ context.Context, request *compositionv1.Appl
 	return &compositionv1.ApplyManifestResponse{Principal: manifest.Alias, Generation: manifest.Generation}, nil
 }
 
+func compositionTestConnection(t *testing.T, host compositionv1.CompositionServiceServer) *grpc.ClientConn {
+	t.Helper()
+	return agenttesting.GRPCConnection(t, func(server grpc.ServiceRegistrar) {
+		compositionv1.RegisterCompositionServiceServer(server, host)
+	})
+}
+
 func applyHostClient(t *testing.T, host compositionv1.CompositionServiceServer) compositionv1.CompositionServiceClient {
 	t.Helper()
-	server := grpc.NewServer()
-	compositionv1.RegisterCompositionServiceServer(server, host)
-	listener := bufconn.Listen(1 << 20)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
-	connection, err := grpc.NewClient("passthrough:///bufconn",
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = connection.Close() })
+	connection := compositionTestConnection(t, host)
 	return compositionv1.NewCompositionServiceClient(connection)
 }
 

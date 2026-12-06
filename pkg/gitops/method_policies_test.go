@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,9 +17,6 @@ import (
 	"github.com/codefly-dev/core/composition"
 	modulecontract "github.com/codefly-dev/core/contracts/module"
 	"google.golang.org/genproto/googleapis/api/annotations"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/descriptorpb"
 
@@ -133,17 +129,7 @@ func TestMethodPoliciesAreReadFromThePublishedContract(t *testing.T) {
 
 func TestTheAuthorityDocumentIsSignedAndBoundToItsManifest(t *testing.T) {
 	stub := &compositionStub{held: map[string]uint64{}}
-	server := grpc.NewServer()
-	compositionv1.RegisterCompositionServiceServer(server, stub)
-	listener := bufconn.Listen(1 << 20)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
-	conn, err := grpc.NewClient("passthrough:///bufconn",
-		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := compositionTestConnection(t, stub)
 	public, private, _ := ed25519.GenerateKey(nil)
 	signer, err := solutionhost.NewInMemorySigner("release", private)
 	if err != nil {

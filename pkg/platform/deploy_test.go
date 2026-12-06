@@ -31,9 +31,8 @@ func TestDeploySendsEveryQueuedDeployment(t *testing.T) {
 	}))
 	defer server.Close()
 
-	previousClient := platformClient
-	platformClient = &Client{baseURL: server.URL}
-	defer func() { platformClient = previousClient }()
+	t.Setenv("GATEWAY", "1")
+	t.Setenv(resources.WorkspaceConfigurationPrefix+"__PLATFORM__GATEWAY_URL", server.URL)
 
 	manager := &DeploymentManager{}
 	workspaceRoot := t.TempDir()
