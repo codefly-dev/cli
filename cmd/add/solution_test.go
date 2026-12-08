@@ -549,7 +549,7 @@ func TestTheInstallationAdmitsTheFixturesPeople(t *testing.T) {
 		t.Fatalf("the authority's parser refuses the scaffolded fragment: %v\n%s", err, fragment)
 	}
 	want := []fixturecomposition.Installation{{
-		Organization: "acme", Target: "notes", Role: "user", Owner: "alice",
+		Organization: "acme", Target: "notes", Owner: "alice",
 		Members: map[string][]string{"admin": {"dana"}, "user": {"carol"}},
 	}}
 	if !reflect.DeepEqual(doc.Installations, want) {
@@ -560,24 +560,25 @@ func TestTheInstallationAdmitsTheFixturesPeople(t *testing.T) {
 	}
 }
 
-// TestTheContractDeclaresAdminAndUser. A unit with a page declares exactly
-// admin and user, and the organization is installed as user, so the contract
-// has to declare that role: a role the contract does not name is one the
-// authority never issues.
-func TestTheContractDeclaresAdminAndUser(t *testing.T) {
+// The scaffold grants page permissions to people. The empty machine role is
+// selected by the signed contract and bound only to the installation principal.
+func TestTheContractDeclaresTheInstallationRole(t *testing.T) {
 	contract := solutionContract("notes")
-	var names []string
-	for index := range contract.Roles {
-		names = append(names, contract.Roles[index].Name)
-	}
-	if !slices.Equal(names, []string{"admin", "user"}) {
-		t.Fatalf("the contract must declare exactly admin and user, got %v", names)
-	}
 	if err := contract.Validate(); err != nil {
-		t.Fatalf("core refuses the scaffolded contract: %v", err)
+		t.Fatal(err)
 	}
-	if !strings.Contains(fixtureComposition("notes"), "role: user") {
-		t.Fatal("the fixture must install the organization as user, a role the contract declares")
+	if contract.InstallationRole != "solution" {
+		t.Fatalf("installation role = %q", contract.InstallationRole)
+	}
+	var names []string
+	for _, role := range contract.Roles {
+		names = append(names, role.Name)
+		if role.Name == "solution" && !reflect.DeepEqual(role, modulecontract.Role{Name: "solution"}) {
+			t.Fatalf("the new installation has undeclared work to do: %+v", role)
+		}
+	}
+	if !slices.Equal(names, []string{"admin", "user", "solution"}) {
+		t.Fatalf("scaffolded roles = %v", names)
 	}
 }
 

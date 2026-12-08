@@ -356,14 +356,8 @@ const contractPreamble = `# What this solution asks for (codefly/module-contract
 # to say. A call the authority holds to a person IN PERSON takes no binding
 # here — the page makes it, as the person.
 #
-# ROLES. A solution has a page, and a unit with a page declares exactly two
-# roles, both required: admin, which whoever installs it holds and which
-# administers the installation, and user, what a person does with it day to
-# day. Core refuses any other role name, and roles without either. Both below
-# are scoped to this solution's own page, the one resource a scaffold knows it
-# has. Name the solution's real resource kinds in scope_ceilings and widen the
-# two roles to them. A role may grant a scope only within a ceiling, or
-# through a binding it names, so the two cannot drift apart.
+# People hold admin or user on an installation. The installation principal
+# holds solution. Grant it only the permissions its autonomous work needs.
 `
 
 // solutionContract is the module contract the solution ships: the principal
@@ -387,18 +381,6 @@ const (
 )
 
 func solutionContract(name string) *modulecontract.Contract {
-	// The solution's own permission vocabulary, and the two roles a unit
-	// with a page declares. A solution is a unit a PERSON installs, so the
-	// authority refuses to admit one that offers a person no role to hold on
-	// it, and core refuses roles that are not exactly admin and user:
-	//
-	//	the contract declares 0 role(s) and none is "admin"
-	//
-	// A missing role is refused at `runtime-run`, after the whole composition
-	// has booted, and every document reads fine until then — which is how
-	// seven of the nine solutions in one fleet once came to declare no role
-	// at all.
-	//
 	// The kind is derived, not guessed at: every solution this command
 	// scaffolds exposes a page, so `<name>.page` is the one resource it is
 	// known to have. A solution whose domain object is something else renames
@@ -410,33 +392,22 @@ func solutionContract(name string) *modulecontract.Contract {
 		Actions:      []string{readAction, writeAction},
 	}}
 	return &modulecontract.Contract{
-		Schema:     modulecontract.SchemaV1,
-		Principal:  name,
-		OwnerAware: true,
-		Namespaces: []string{},
-		Queues:     []string{},
+		Schema:           modulecontract.SchemaV1,
+		Principal:        name,
+		InstallationRole: domain.SolutionRole,
+		OwnerAware:       true,
+		Namespaces:       []string{},
+		Queues:           []string{},
 		ScopeCeilings: []modulecontract.ScopeCeiling{{
 			ResourceKind: name + ".page",
 			Actions:      []string{readAction, writeAction},
 		}},
-		// admin / user, the two roles every unit with a page declares, and
-		// nothing else: core refuses any other name (`role-admin-or-user`)
-		// and roles without either (`role-admin`, `role-user`).
-		//
-		// `admin` is what whoever installs the solution holds: it
-		// administers the installation. `user` is what the organization is
-		// installed as, so the people of an installation can open the
-		// solution at all — without it only the owner holds anything and
-		// everyone else is refused by name. A scaffold knows one resource,
-		// so both read and write it; the admin widens as the solution grows
-		// administrative actions of its own.
-		//
-		// Which roles exist, and that each grants something, is the
-		// authority's policy, which its host applies to every delivery: the
-		// names come from the authority library, never spelled here.
+		// Only the two human roles reach the page. The installation principal
+		// starts with no standing grant until the solution declares work for it.
 		Roles: []modulecontract.Role{
 			{Name: domain.AdminRole, Scopes: ownScope},
 			{Name: domain.UserRole, Scopes: ownScope},
+			{Name: domain.SolutionRole},
 		},
 		Bindings:     []modulecontract.Binding{},
 		Destinations: []modulecontract.Destination{},
