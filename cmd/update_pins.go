@@ -99,7 +99,7 @@ func planPinUpdates(ctx context.Context, dir string, out io.Writer) (map[pinFiel
 		return nil, err
 	}
 	now := time.Now().UTC()
-	usable := ownPinHolds(ws, holds, names, now, &report)
+	usable := validPinHolds(holds, names, now, &report)
 	inherited := inheritedPinHolds(ws, &report)
 	for _, d := range report.Checks {
 		if d.Status == checkStatusFail {

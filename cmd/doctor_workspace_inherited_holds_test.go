@@ -172,7 +172,7 @@ func TestAnInheritedHoldIsTheOneOfTheImportedRevision(t *testing.T) {
 	require.Equal(t, []string{codePinStale, codePinStale, codePinStale}, failedPinChecks(before),
 		"saas and authority are unheld at the imported revision, and the import itself is behind")
 	require.Equal(t, codePinStale, findCheck(before, "pin currency of saas").Code)
-	require.Contains(t, findCheck(before, "pin currency of saas").Remediation, "in workspace northwind")
+	require.Contains(t, findCheck(before, "pin currency of saas").Remediation, "a hold workspace northwind states on it is inherited")
 	require.Empty(t, findDiagnostics(before, codePinHeld))
 
 	after := strictPins(t, product(t, revisions[1], ""))
@@ -195,27 +195,72 @@ func TestAnExpiredInheritedHoldIsStale(t *testing.T) {
 	require.Contains(t, pinSummary(t, report), "3 current, 1 stale, 1 held (1 by an imported workspace)")
 }
 
-// The importer cannot hold a pin it does not declare: not where the platform
-// states no hold, and not to outlast the one the platform let end.
-func TestAnImporterCannotInventOrExtendAHoldOnAnImportedPin(t *testing.T) {
-	for name, platform := range map[string]func(string) string{
-		"invented": unheldPlatform,
-		"extended": heldPlatform("2000-01-01", "2000-01-01"),
+// The checked workspace may hold any module of the graph, as it always could:
+// where the platform states no hold, where the platform's has ended, and where
+// both state one — its own declaration is then the one applied, and said so.
+func TestAnImportersOwnHoldStillAppliesAndWinsOverAnInheritedOne(t *testing.T) {
+	for name, tc := range map[string]struct {
+		platform func(string) string
+		both     bool
+	}{
+		"the platform states none": {unheldPlatform, false},
+		"the platform's has ended": {heldPlatform("2000-01-01", "2000-01-01"), false},
+		"both state one, own wins": {heldPlatform("2999-12-22", "2999-12-15"), true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			authority, revisions := importedPlatform(t, platform)
-			holds := fmt.Sprintf(platformHolds, "2999-12-22", authority, "2999-12-15")
+			authority, revisions := importedPlatform(t, tc.platform)
+			holds := fmt.Sprintf("pin-holds:\n"+
+				"    - name: saas\n      pin: \"0.0.121\"\n      reason: the product qualifies 0.2.0 itself\n      until: 2999-06-01\n"+
+				"    - name: authority\n      pin: %s\n      reason: the product qualifies main itself\n      until: 2999-06-02\n", authority)
 
 			report := strictPins(t, product(t, revisions[0], holds))
-			require.Equal(t, []string{codePinStale, codePinStale}, failedPinChecks(report), reportJSON(t, report))
-			require.Empty(t, findDiagnostics(report, codePinHeld))
-			invalid := findDiagnostics(report, codePinHoldInvalid)
-			require.Len(t, invalid, 2)
-			require.Equal(t, checkStatusWarn, invalid[0].Status)
-			require.Contains(t, invalid[0].Message, "the hold on saas does not apply: its pin is declared by imported workspace northwind")
-			require.Contains(t, invalid[0].Remediation, "state the hold in workspace northwind")
+			require.Empty(t, failedPinChecks(report), reportJSON(t, report))
+			require.Empty(t, findDiagnostics(report, codePinHoldInvalid), "an own hold on an imported pin is as valid as it was")
+			require.Empty(t, findDiagnostics(report, codePinStale))
+			require.Equal(t, "5 pins compared with their sources: 3 current, 0 stale, 2 held", pinSummary(t, report))
+			require.Equal(t, "2999-06-01", report.heldUntil)
+
+			saas := findCheck(report, "pin currency of saas")
+			require.Equal(t, codePinHeld, saas.Code)
+			require.Empty(t, saas.InheritedFrom, "the hold applied is this workspace's own")
+			own := "saas (declared by workspace northwind) pins owner/saas at tag 0.0.121: 1 release behind the newest, 0.2.0 -- HELD until 2999-06-01: the product qualifies 0.2.0 itself"
+			if tc.both {
+				own += " (this workspace's own hold, applied over the one imported workspace northwind states until 2999-12-22)"
+			}
+			require.Equal(t, own, saas.Message)
+			require.NotContains(t, reportJSON(t, report), "inherited_from")
 		})
 	}
+}
+
+// A hold is inherited through every import: the workspace two imports away
+// that declares the pin is the one named, not the one in between.
+func TestAHoldIsInheritedThroughTwoImports(t *testing.T) {
+	t.Setenv("CODEFLY_HOME", t.TempDir())
+	stubSource(t, &composition.SourceHead{Branch: "main", Tip: strings.Repeat("c", 40), Tags: []string{"v0.2.0"}}, nil)
+	dir := writeTestWorkspace(t, map[string]string{
+		resources.WorkspaceConfigurationName: "name: product\nlayout: modules\nworkspaces:\n    - name: middle\n      path: middle\n",
+		"middle/" + resources.WorkspaceConfigurationName: "name: middle\nlayout: modules\nworkspaces:\n    - name: base\n      path: ../base\n" +
+			"modules:\n    - name: quill\n      source: owner/quill\n      version: \"0.1.0\"\n",
+		"base/" + resources.WorkspaceConfigurationName: "name: base\nlayout: modules\n" +
+			"modules:\n    - name: saas\n      source: owner/saas\n      version: \"0.1.0\"\n" +
+			"pin-holds:\n    - name: saas\n      pin: \"0.1.0\"\n      reason: held at the base\n      until: 2999-01-01\n" +
+			"    - name: quill\n      pin: \"0.1.0\"\n      reason: not the base's pin to hold\n      until: 2999-01-01\n",
+	})
+
+	report := strictPins(t, dir)
+	saas := findCheck(report, "pin currency of saas")
+	require.NotNil(t, saas, reportJSON(t, report))
+	require.Equal(t, codePinHeld, saas.Code)
+	require.Equal(t, "base", saas.InheritedFrom)
+	require.Contains(t, saas.Message, "saas (declared by workspace base)")
+	require.Contains(t, saas.Message, "HELD until 2999-01-01 by imported workspace base")
+
+	quill := findCheck(report, "pin currency of quill")
+	require.Equal(t, codePinStale, quill.Code, "middle declares quill and holds nothing; base's entry is not about a pin of base")
+	require.Equal(t, checkStatusFail, quill.Status)
+	require.Equal(t, []string{codePinStale}, failedPinChecks(report))
+	require.Contains(t, pinSummary(t, report), "0 current, 1 stale, 1 held (1 by an imported workspace)")
 }
 
 // What the importer does declare is still its own to hold: its solutions and
@@ -260,12 +305,11 @@ func TestAnInheritedHoldCoversOnlyThePinItsWorkspaceDeclares(t *testing.T) {
 	require.Nil(t, hold)
 	require.Equal(t, "2026-12-08", ended)
 
-	// The hold of the checked workspace is the mirror image: never for a pin
-	// an imported workspace declares.
+	// The checked workspace's own hold covers any pin of the graph, as before.
 	own := []pinHold{{Name: "saas", Pin: "0.0.121", Reason: "r", Until: "2999-01-01"}}
 	hold, index := matchingHold(own, []bool{true}, &currencyPin{name: "saas", version: "0.0.121", declaredBy: "northwind"})
-	require.Nil(t, hold)
-	require.Equal(t, -1, index)
+	require.NotNil(t, hold)
+	require.Equal(t, 0, index)
 }
 
 // Restating an imported module to repin it is refused by the composition
