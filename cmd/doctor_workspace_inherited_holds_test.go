@@ -22,7 +22,7 @@ import (
 // both on purpose, and a product that imports that workspace at a commit and
 // states none of its modules.
 const (
-	platformModules = "name: platform-core\nlayout: modules\nmodule-resolution:\n    saas: git\n    authority: git\n    model: git\nmodules:\n" +
+	platformModules = "name: northwind\nlayout: modules\nmodule-resolution:\n    saas: git\n    authority: git\n    model: git\nmodules:\n" +
 		"    - name: saas\n      source: owner/saas\n      version: \"0.0.121\"\n" +
 		"    - name: authority\n      source: owner/test\n      version: \"%s\"\n" +
 		"    - name: model\n      source: owner/model\n      version: \"0.1.14\"\n"
@@ -30,8 +30,8 @@ const (
 		"    - name: saas\n      pin: \"0.0.121\"\n      reason: 0.2.0 is published only as a module package\n      until: %s\n" +
 		"    - name: authority\n      pin: %s\n      reason: qualified at this commit while main takes large changes\n      until: %s\n"
 	productManifest = "name: product\nlayout: modules\nworkspaces:\n" +
-		"    - name: platform-core\n      source: owner/test\n      version: \"%s\"\n" +
-		"solutions:\n    - name: wiki\n      source: owner/wiki\n      version: \"1.0.0\"\n%s"
+		"    - name: northwind\n      source: owner/test\n      version: \"%s\"\n" +
+		"solutions:\n    - name: notes\n      source: owner/notes\n      version: \"1.0.0\"\n%s"
 )
 
 // importedPlatform publishes one revision of the platform workspace per
@@ -65,7 +65,7 @@ func importedPlatform(t *testing.T, manifests ...func(authority string) string) 
 		"owner/test":  {Branch: "main", Tip: tip, Tags: []string{"v1.0.0", "v1.1.0"}},
 		"owner/saas":  {Branch: "main", Tip: strings.Repeat("a", 40), Tags: []string{"v0.0.121", "v0.2.0"}},
 		"owner/model": {Branch: "main", Tip: strings.Repeat("b", 40), Tags: []string{"v0.1.14"}},
-		"owner/wiki":  {Branch: "main", Tip: strings.Repeat("c", 40), Tags: []string{"v1.0.0"}},
+		"owner/notes":  {Branch: "main", Tip: strings.Repeat("c", 40), Tags: []string{"v1.0.0"}},
 	}
 	previous := readSourceHead
 	readSourceHead = func(_ context.Context, source string) (*composition.SourceHead, error) {
@@ -123,17 +123,17 @@ func TestAProductInheritsTheHoldsOfThePlatformItImports(t *testing.T) {
 	require.NotNil(t, saas)
 	require.Equal(t, codePinHeld, saas.Code)
 	require.Equal(t, checkStatusWarn, saas.Status)
-	require.Equal(t, "platform-core", saas.InheritedFrom)
-	require.Equal(t, "saas (declared by workspace platform-core) pins owner/saas at tag 0.0.121: 1 release behind the newest, 0.2.0"+
-		" -- HELD until 2999-12-22 by imported workspace platform-core (inherited from its pin-holds): 0.2.0 is published only as a module package", saas.Message)
-	require.Contains(t, saas.Remediation, "workspace platform-core drops the hold")
+	require.Equal(t, "northwind", saas.InheritedFrom)
+	require.Equal(t, "saas (declared by workspace northwind) pins owner/saas at tag 0.0.121: 1 release behind the newest, 0.2.0"+
+		" -- HELD until 2999-12-22 by imported workspace northwind (inherited from its pin-holds): 0.2.0 is published only as a module package", saas.Message)
+	require.Contains(t, saas.Remediation, "workspace northwind drops the hold")
 
 	authority := findCheck(report, "pin currency of authority")
 	require.NotNil(t, authority)
 	require.Equal(t, codePinHeld, authority.Code)
-	require.Equal(t, "platform-core", authority.InheritedFrom)
+	require.Equal(t, "northwind", authority.InheritedFrom)
 	require.Contains(t, authority.Message, "behind main")
-	require.Contains(t, authority.Message, "HELD until 2999-12-15 by imported workspace platform-core")
+	require.Contains(t, authority.Message, "HELD until 2999-12-15 by imported workspace northwind")
 
 	var decoded struct {
 		Checks []map[string]any `json:"checks"`
@@ -142,7 +142,7 @@ func TestAProductInheritsTheHoldsOfThePlatformItImports(t *testing.T) {
 	inherited := 0
 	for _, check := range decoded.Checks {
 		if from, ok := check["inherited_from"]; ok {
-			require.Equal(t, "platform-core", from)
+			require.Equal(t, "northwind", from)
 			require.Equal(t, codePinHeld, check["code"])
 			inherited++
 		}
@@ -172,7 +172,7 @@ func TestAnInheritedHoldIsTheOneOfTheImportedRevision(t *testing.T) {
 	require.Equal(t, []string{codePinStale, codePinStale, codePinStale}, failedPinChecks(before),
 		"saas and authority are unheld at the imported revision, and the import itself is behind")
 	require.Equal(t, codePinStale, findCheck(before, "pin currency of saas").Code)
-	require.Contains(t, findCheck(before, "pin currency of saas").Remediation, "in workspace platform-core")
+	require.Contains(t, findCheck(before, "pin currency of saas").Remediation, "in workspace northwind")
 	require.Empty(t, findDiagnostics(before, codePinHeld))
 
 	after := strictPins(t, product(t, revisions[1], ""))
@@ -189,7 +189,7 @@ func TestAnExpiredInheritedHoldIsStale(t *testing.T) {
 	saas := findCheck(report, "pin currency of saas")
 	require.Equal(t, codePinStale, saas.Code)
 	require.Equal(t, checkStatusFail, saas.Status)
-	require.Contains(t, saas.Message, "the hold imported workspace platform-core declares on it ended 2000-01-01 and no longer applies")
+	require.Contains(t, saas.Message, "the hold imported workspace northwind declares on it ended 2000-01-01 and no longer applies")
 	require.Empty(t, saas.InheritedFrom)
 	require.Equal(t, codePinHeld, findCheck(report, "pin currency of authority").Code, "the other hold still stands")
 	require.Contains(t, pinSummary(t, report), "3 current, 1 stale, 1 held (1 by an imported workspace)")
@@ -212,8 +212,8 @@ func TestAnImporterCannotInventOrExtendAHoldOnAnImportedPin(t *testing.T) {
 			invalid := findDiagnostics(report, codePinHoldInvalid)
 			require.Len(t, invalid, 2)
 			require.Equal(t, checkStatusWarn, invalid[0].Status)
-			require.Contains(t, invalid[0].Message, "the hold on saas does not apply: its pin is declared by imported workspace platform-core")
-			require.Contains(t, invalid[0].Remediation, "state the hold in workspace platform-core")
+			require.Contains(t, invalid[0].Message, "the hold on saas does not apply: its pin is declared by imported workspace northwind")
+			require.Contains(t, invalid[0].Remediation, "state the hold in workspace northwind")
 		})
 	}
 }
@@ -222,15 +222,15 @@ func TestAnImporterCannotInventOrExtendAHoldOnAnImportedPin(t *testing.T) {
 // the import pin itself, exactly as before.
 func TestAnImporterStillHoldsThePinsItDeclares(t *testing.T) {
 	_, revisions := importedPlatform(t, heldPlatform("2999-12-22", "2999-12-15"), heldPlatform("2999-12-23", "2999-12-15"))
-	hold := fmt.Sprintf("pin-holds:\n    - name: platform-core\n      pin: %s\n      reason: the next platform revision is not qualified\n      until: 2999-01-01\n", revisions[0])
+	hold := fmt.Sprintf("pin-holds:\n    - name: northwind\n      pin: %s\n      reason: the next platform revision is not qualified\n      until: 2999-01-01\n", revisions[0])
 
 	report := strictPins(t, product(t, revisions[0], hold))
 	require.Empty(t, failedPinChecks(report), reportJSON(t, report))
-	platform := findCheck(report, "pin currency of workspace platform-core")
+	platform := findCheck(report, "pin currency of workspace northwind")
 	require.Equal(t, codePinHeld, platform.Code)
 	require.Empty(t, platform.InheritedFrom)
 	require.Contains(t, platform.Message, "HELD until 2999-01-01: the next platform revision is not qualified")
-	require.Contains(t, findCheck(report, "pin currency of saas").Message, "HELD until 2999-12-22 by imported workspace platform-core",
+	require.Contains(t, findCheck(report, "pin currency of saas").Message, "HELD until 2999-12-22 by imported workspace northwind",
 		"the saas hold is the imported revision's, not the tip's")
 	require.Contains(t, pinSummary(t, report), "2 current, 0 stale, 3 held (2 by an imported workspace)")
 }
@@ -241,29 +241,29 @@ func TestAnImporterStillHoldsThePinsItDeclares(t *testing.T) {
 func TestAnInheritedHoldCoversOnlyThePinItsWorkspaceDeclares(t *testing.T) {
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	inherited := []pinHold{
-		{Name: "saas", Pin: "0.0.121", Reason: "r", Until: "2026-12-22", from: "platform-core"},
-		{Name: "authority", Pin: "abc", Reason: "r", Until: "2026-12-08", from: "platform-core"},
+		{Name: "saas", Pin: "0.0.121", Reason: "r", Until: "2026-12-22", from: "northwind"},
+		{Name: "authority", Pin: "abc", Reason: "r", Until: "2026-12-08", from: "northwind"},
 	}
 	match := func(p currencyPin) (*pinHold, string) { return matchingInheritedHold(inherited, &p, now) }
 
-	hold, ended := match(currencyPin{name: "saas", version: "0.0.121", declaredBy: "platform-core"})
+	hold, ended := match(currencyPin{name: "saas", version: "0.0.121", declaredBy: "northwind"})
 	require.NotNil(t, hold)
 	require.Empty(t, ended)
 
 	hold, _ = match(currencyPin{name: "saas", version: "0.0.121"})
 	require.Nil(t, hold, "the checked workspace declares this pin: nothing imported holds it")
-	hold, _ = match(currencyPin{name: "saas", version: "0.0.120", declaredBy: "platform-core"})
+	hold, _ = match(currencyPin{name: "saas", version: "0.0.120", declaredBy: "northwind"})
 	require.Nil(t, hold, "another value than the one held")
 	hold, _ = match(currencyPin{name: "saas", version: "0.0.121", declaredBy: "another"})
 	require.Nil(t, hold, "a pin another workspace declares")
-	hold, ended = match(currencyPin{name: "authority", version: "abc", declaredBy: "platform-core"})
+	hold, ended = match(currencyPin{name: "authority", version: "abc", declaredBy: "northwind"})
 	require.Nil(t, hold)
 	require.Equal(t, "2026-12-08", ended)
 
 	// The hold of the checked workspace is the mirror image: never for a pin
 	// an imported workspace declares.
 	own := []pinHold{{Name: "saas", Pin: "0.0.121", Reason: "r", Until: "2999-01-01"}}
-	hold, index := matchingHold(own, []bool{true}, &currencyPin{name: "saas", version: "0.0.121", declaredBy: "platform-core"})
+	hold, index := matchingHold(own, []bool{true}, &currencyPin{name: "saas", version: "0.0.121", declaredBy: "northwind"})
 	require.Nil(t, hold)
 	require.Equal(t, -1, index)
 }
@@ -286,7 +286,7 @@ func TestUpdatePinsNamesAnInheritedHold(t *testing.T) {
 	dir := product(t, revisions[0], "")
 	var out bytes.Buffer
 	require.NoError(t, updatePins(composition.WithWorkspaceResolver(t.Context()), dir, true, &out))
-	require.Contains(t, out.String(), "saas: held at 0.0.121 until 2999-12-22 by workspace platform-core (0.2.0 is published only as a module package)")
-	require.Contains(t, out.String(), "authority (declared by workspace platform-core)")
-	require.Contains(t, out.String(), "update in workspace platform-core")
+	require.Contains(t, out.String(), "saas: held at 0.0.121 until 2999-12-22 by workspace northwind (0.2.0 is published only as a module package)")
+	require.Contains(t, out.String(), "authority (declared by workspace northwind)")
+	require.Contains(t, out.String(), "update in workspace northwind")
 }
