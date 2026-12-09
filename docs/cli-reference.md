@@ -2885,7 +2885,7 @@ With --json, a versioned report is printed to stdout, and stdout carries
 nothing else: every log line goes to stderr.
   {schema_version, workspace, workspace_dir, environment, environment_declared,
    module?, service?, status: ready|not_ready, checks: [{code, name, status,
-   message, remediation?}]}
+   message, remediation?, inherited_from?}]}
 
 --module and --service narrow the scope to one unit's declared configuration
 dependencies, so a sibling unit's missing configuration does not fail the
@@ -2905,6 +2905,8 @@ the newest release. A pin that is behind is a warning (a failure under
 --require-current-pins, and always in the readiness gate of a render) unless
 workspace.codefly.yaml holds it on purpose: pin-holds entries name the module,
 the exact pin held, a reason and an until date; a held pin is still reported.
+A hold an imported workspace declares on a pin of its own is inherited, at the
+imported revision, and reported with that workspace (inherited_from in --json).
 A module that runs from a checkout instead of its pin is listed with the
 checkout's commit and its distance from the source, and the running codefly is
 compared with the newest release. Pins that could not be compared (no network)

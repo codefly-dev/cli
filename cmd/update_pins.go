@@ -98,7 +98,9 @@ func planPinUpdates(ctx context.Context, dir string, out io.Writer) (map[pinFiel
 	if err != nil {
 		return nil, err
 	}
-	usable := validPinHolds(holds, names, time.Now().UTC(), &report)
+	now := time.Now().UTC()
+	usable := validPinHolds(holds, names, now, &report)
+	inherited := inheritedPinHolds(ws, &report)
 	for _, d := range report.Checks {
 		if d.Status == checkStatusFail {
 			return nil, errors.New(d.Message)
@@ -126,7 +128,8 @@ func planPinUpdates(ctx context.Context, dir string, out io.Writer) (map[pinFiel
 	changes := make(map[pinField]string)
 	var decisions []error
 	for _, p := range pins {
-		next, err := planOnePin(ctx, &p, heads[p.source], resolutions[p.name], holds, usable, out)
+		inheritedHold, _ := matchingInheritedHold(inherited, &p, now)
+		next, err := planOnePin(ctx, &p, heads[p.source], resolutions[p.name], holds, usable, inheritedHold, out)
 		if err != nil {
 			decisions = append(decisions, err)
 		}
@@ -140,7 +143,7 @@ func planPinUpdates(ctx context.Context, dir string, out io.Writer) (map[pinFiel
 	return changes, nil
 }
 
-func planOnePin(ctx context.Context, p *currencyPin, head *composition.SourceHead, resolution composition.WorkspaceResolution, holds []pinHold, usable []bool, out io.Writer) (string, error) {
+func planOnePin(ctx context.Context, p *currencyPin, head *composition.SourceHead, resolution composition.WorkspaceResolution, holds []pinHold, usable []bool, inherited *pinHold, out io.Writer) (string, error) {
 	verdict := judgePin(ctx, p, head)
 	if verdict.current {
 		return "", nil
@@ -150,6 +153,10 @@ func planOnePin(ctx context.Context, p *currencyPin, head *composition.SourceHea
 	}
 	if hold, _ := matchingHold(holds, usable, p); hold != nil {
 		fmt.Fprintf(out, "%s: held at %s until %s (%s)\n", p.label, p.version, hold.Until, hold.Reason)
+		return "", nil
+	}
+	if inherited != nil {
+		fmt.Fprintf(out, "%s: held at %s until %s by workspace %s (%s)\n", p.label, p.version, inherited.Until, inherited.from, inherited.Reason)
 		return "", nil
 	}
 	if p.declaredBy != "" {

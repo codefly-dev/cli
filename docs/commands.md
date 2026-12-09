@@ -2465,6 +2465,19 @@ in a render. A hold names the exact pin, so moving the pin ends it; it ends on
 its `until` date; one without a reason or a date, or naming nothing in the
 composition, fails (`pin_hold_invalid`); one that holds nothing is reported.
 
+A workspace that imports another also **inherits** the holds that workspace
+declares on its own pins, read from the manifest at the imported revision. A
+product that imports a platform and restates none of its modules therefore
+reaches the platform's verdict on them without repeating its holds: the pin is
+`pin_held`, the message says `HELD until <date> by imported workspace <name>`,
+the `--json` check carries `inherited_from: <name>`, and the summary counts it
+(`2 held (2 by an imported workspace)`). An inherited hold covers exactly the
+pin its workspace declares, at the value it names, and ends on the date its
+owner wrote — after which the pin is `pin_stale` and the message names the hold
+that ended. When the checked workspace states its own hold on the same pin,
+its own declaration is the one applied, and the message says so and names the
+imported one it was applied over; such a check carries no `inherited_from`.
+
 The same run lists every module that runs from a checkout instead of its pin
 (`checkout_override_active`) with the checkout's commit and its distance from
 the source's default branch, and compares the running `codefly` with the
