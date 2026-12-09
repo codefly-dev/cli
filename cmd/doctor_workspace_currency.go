@@ -55,6 +55,79 @@ type pinHold struct {
 	Pin    string `yaml:"pin"`
 	Reason string `yaml:"reason"`
 	Until  string `yaml:"until"`
+	// from names the imported workspace whose manifest declares the hold. It
+	// is empty for a hold of the workspace being checked, and never read from
+	// a manifest: where a hold comes from is not something a hold can claim.
+	from string
+}
+
+// inheritedPinHolds reads the holds each imported workspace declares, from the
+// manifest its pins were composed from — the imported revision, never a newer
+// one. They are evidence about that workspace's own pins and nothing else:
+// matchingInheritedHold applies one only to a pin its workspace declares.
+// Holds without a pin, a reason or an end date are not carried; the workspace
+// that wrote them is told by its own check.
+func inheritedPinHolds(ws *resources.Workspace, report *workspaceReadinessReport) []pinHold {
+	var inherited []pinHold
+	seen := map[string]bool{}
+	var collect func(*resources.Workspace)
+	collect = func(parent *resources.Workspace) {
+		for _, child := range parent.ComposedWorkspaces() {
+			if seen[child.Name] {
+				continue
+			}
+			seen[child.Name] = true
+			holds, err := loadPinHolds(child.Dir())
+			if err != nil {
+				report.add(codePinHoldInvalid, pinHoldsKey+" of workspace "+child.Name, checkStatusWarn,
+					fmt.Sprintf("the %s of imported workspace %s could not be read, so no hold is inherited from it: %v", pinHoldsKey, child.Name, err),
+					fmt.Sprintf("fix %s in workspace %s, then move the import to that revision", pinHoldsKey, child.Name))
+			}
+			for _, hold := range holds {
+				if strings.TrimSpace(hold.Pin) == "" || strings.TrimSpace(hold.Reason) == "" {
+					continue
+				}
+				if _, err := time.Parse("2006-01-02", hold.Until); err != nil {
+					continue
+				}
+				hold.from = child.Name
+				inherited = append(inherited, hold)
+			}
+			collect(child)
+		}
+	}
+	collect(ws)
+	return inherited
+}
+
+// matchingInheritedHold finds the hold an imported workspace declares on its
+// own pin: the workspace that declares p, on p's exact value. A pin the
+// checked workspace declares itself has no declaring import, so nothing
+// imported can hold it. ended is the end date of a matching hold that is over,
+// which holds nothing and is said rather than dropped.
+func matchingInheritedHold(inherited []pinHold, p *currencyPin, now time.Time) (hold *pinHold, ended string) {
+	if p.declaredBy == "" {
+		return nil, ""
+	}
+	for i := range inherited {
+		candidate := &inherited[i]
+		if candidate.from != p.declaredBy || candidate.Name != p.name || strings.TrimSpace(candidate.Pin) != p.version {
+			continue
+		}
+		if pinHoldEnded(candidate.Until, now) {
+			ended = candidate.Until
+			continue
+		}
+		return candidate, ""
+	}
+	return nil, ended
+}
+
+// pinHoldEnded reports that a hold's end date has passed: it holds through
+// the day it names.
+func pinHoldEnded(until string, now time.Time) bool {
+	end, err := time.Parse("2006-01-02", until)
+	return err != nil || now.After(end.Add(24*time.Hour))
 }
 
 func loadPinHolds(workspaceDir string) ([]pinHold, error) {
@@ -232,8 +305,10 @@ func checkPinCurrency(ctx context.Context, ws *resources.Workspace, module strin
 	}
 	group.Wait()
 
-	stale, held, current := 0, 0, 0
-	usable := validPinHolds(holds, names, time.Now().UTC(), report)
+	stale, held, inheritedHeld, current := 0, 0, 0, 0
+	now := time.Now().UTC()
+	usable := ownPinHolds(ws, holds, names, now, report)
+	inherited := inheritedPinHolds(ws, report)
 	used := make([]bool, len(holds))
 	staleStatus := checkStatusWarn
 	if strict {
@@ -251,10 +326,16 @@ func checkPinCurrency(ctx context.Context, ws *resources.Workspace, module strin
 		name := "pin currency of " + p.label
 		if verdict.current {
 			current++
-			report.add("", name, "ok", fmt.Sprintf("%s: %s", p, verdict.detail), "")
+			report.add("", name, "ok", fmt.Sprintf("%s: %s", &p, verdict.detail), "")
 			continue
 		}
 		hold, index := matchingHold(holds, usable, &p)
+		// The workspace's own statement first, as before; then the statement of
+		// the imported workspace that declares the pin.
+		ended := ""
+		if hold == nil {
+			hold, ended = matchingInheritedHold(inherited, &p, now)
+		}
 		// A hold says "behind on purpose", and states a reason and an end date.
 		// An unresolvable pin is not behind: it names nothing any remote can
 		// resolve, so there is nothing to be behind of and nothing a hold can
@@ -266,27 +347,42 @@ func checkPinCurrency(ctx context.Context, ws *resources.Workspace, module strin
 		// holding something that cannot resolve, and telling an operator both at
 		// once sends them to the wrong file.
 		if _, unresolvable := composition.UnresolvablePin(p.version, sources[p.source].Tags); unresolvable {
-			if hold != nil {
+			if index >= 0 {
 				used[index] = true
 			}
 			stale++
-			report.add(codePinStale, name, staleStatus, fmt.Sprintf("%s: %s", p, verdict.detail),
+			report.add(codePinStale, name, staleStatus, fmt.Sprintf("%s: %s", &p, verdict.detail),
 				fmt.Sprintf("write the pin of %s so it resolves — the lowercase 40-character object name, or a tag its source publishes; a hold cannot cover a pin that resolves nowhere", p.name))
 			continue
 		}
 		if hold == nil {
 			stale++
-			report.add(codePinStale, name, staleStatus, fmt.Sprintf("%s: %s", p, verdict.detail),
-				fmt.Sprintf("move the pin of %s to the tip or the newest release (an imported workspace moves its own), or state it in %s of %s with a reason and an end date",
-					p.name, pinHoldsKey, resources.WorkspaceConfigurationName))
+			message := fmt.Sprintf("%s: %s", &p, verdict.detail)
+			fix := fmt.Sprintf("move the pin of %s to the tip or the newest release (an imported workspace moves its own), or state it in %s of %s with a reason and an end date",
+				p.name, pinHoldsKey, resources.WorkspaceConfigurationName)
+			if p.declaredBy != "" {
+				fix = fmt.Sprintf("move the pin of %s in workspace %s, or state it in that workspace's %s with a reason and an end date, then move the import to that revision", p.name, p.declaredBy, pinHoldsKey)
+			}
+			if ended != "" {
+				message += fmt.Sprintf(" -- the hold imported workspace %s declares on it ended %s and no longer applies", p.declaredBy, ended)
+			}
+			report.add(codePinStale, name, staleStatus, message, fix)
 			continue
 		}
-		used[index] = true
 		held++
 		if report.heldUntil == "" || hold.Until < report.heldUntil {
 			report.heldUntil = hold.Until
 		}
-		report.add(codePinHeld, name, checkStatusWarn, fmt.Sprintf("%s: %s -- HELD until %s: %s", p, verdict.detail, hold.Until, hold.Reason),
+		if hold.from != "" {
+			inheritedHeld++
+			report.add(codePinHeld, name, checkStatusWarn,
+				fmt.Sprintf("%s: %s -- HELD until %s by imported workspace %s (inherited from its %s): %s", &p, verdict.detail, hold.Until, hold.from, pinHoldsKey, hold.Reason),
+				fmt.Sprintf("nothing to state here: workspace %s drops the hold once it moves %s; move the import to that revision", hold.from, p.name))
+			report.Checks[len(report.Checks)-1].InheritedFrom = hold.from
+			continue
+		}
+		used[index] = true
+		report.add(codePinHeld, name, checkStatusWarn, fmt.Sprintf("%s: %s -- HELD until %s: %s", &p, verdict.detail, hold.Until, hold.Reason),
 			fmt.Sprintf("drop the hold from %s once %s is moved", pinHoldsKey, p.name))
 	}
 	for i, hold := range holds {
@@ -302,8 +398,11 @@ func checkPinCurrency(ctx context.Context, ws *resources.Workspace, module strin
 	report.add(cli.Code, cli.Name, cli.Status, cli.Message, cli.Remediation)
 	// No duration here: a doctor report is deterministic for a given state.
 	report.pinsCompared = true
-	report.add("", "pin currency", "ok", fmt.Sprintf("%d pins compared with their sources: %d current, %d stale, %d held",
-		current+stale+held, current, stale, held), "")
+	summary := fmt.Sprintf("%d pins compared with their sources: %d current, %d stale, %d held", current+stale+held, current, stale, held)
+	if inheritedHeld > 0 {
+		summary += fmt.Sprintf(" (%d by an imported workspace)", inheritedHeld)
+	}
+	report.add("", "pin currency", "ok", summary, "")
 }
 
 func shortHold(pin string) string {
@@ -322,7 +421,7 @@ func validPinHolds(holds []pinHold, names []string, now time.Time, report *works
 	for i, hold := range holds {
 		name := "pin hold " + hold.Name
 		named := slices.Contains(names, hold.Name)
-		until, err := time.Parse("2006-01-02", hold.Until)
+		_, err := time.Parse("2006-01-02", hold.Until)
 		switch {
 		case !named:
 			report.add(codePinHoldInvalid, name, "fail", fmt.Sprintf("the hold names %q, which is not a module or imported workspace of this composition", hold.Name),
@@ -333,7 +432,7 @@ func validPinHolds(holds []pinHold, names []string, now time.Time, report *works
 		case err != nil:
 			report.add(codePinHoldInvalid, name, "fail", fmt.Sprintf("the hold on %s needs `until:` as YYYY-MM-DD", hold.Name),
 				"a hold ends: add the date it must be gone by")
-		case now.After(until.Add(24 * time.Hour)):
+		case pinHoldEnded(hold.Until, now):
 			report.add(codePinHoldInvalid, name, checkStatusWarn, fmt.Sprintf("the hold on %s ended %s and no longer applies", hold.Name, hold.Until),
 				"move the pin, or renew the hold with a new date and the reason it still stands")
 		default:
@@ -343,8 +442,61 @@ func validPinHolds(holds []pinHold, names []string, now time.Time, report *works
 	return usable
 }
 
-// matchingHold finds the usable hold on p's exact pin.
+// ownPinHolds is validPinHolds for the holds of the workspace being checked,
+// less those on a pin an imported workspace declares. A hold is a statement
+// about a pin by the workspace that can move it: an importer that could hold
+// an imported pin could outlast, widen or invent the exception its owner made,
+// in a file the owner never reads. Such a hold applies to nothing and is said.
+func ownPinHolds(ws *resources.Workspace, holds []pinHold, names []string, now time.Time, report *workspaceReadinessReport) []bool {
+	usable := validPinHolds(holds, names, now, report)
+	owners := importedPinOwners(ws)
+	for i, hold := range holds {
+		owner := owners[hold.Name]
+		if !usable[i] || owner == "" {
+			continue
+		}
+		usable[i] = false
+		report.add(codePinHoldInvalid, "pin hold "+hold.Name, checkStatusWarn,
+			fmt.Sprintf("the hold on %s does not apply: its pin is declared by imported workspace %s, and only the workspace that declares a pin can hold it", hold.Name, owner),
+			fmt.Sprintf("delete it from %s of %s; state the hold in workspace %s, whose %s this workspace inherits at the revision it imports", pinHoldsKey, resources.WorkspaceConfigurationName, owner, pinHoldsKey))
+	}
+	return usable
+}
+
+// importedPinOwners names, for every pin the checked workspace does not
+// declare itself, the imported workspace that does.
+func importedPinOwners(ws *resources.Workspace) map[string]string {
+	owners := map[string]string{}
+	var nested func(*resources.Workspace)
+	nested = func(parent *resources.Workspace) {
+		for _, child := range parent.ComposedWorkspaces() {
+			for _, imported := range child.Workspaces {
+				if _, known := owners[imported.Name]; !known {
+					owners[imported.Name] = child.Name
+				}
+			}
+			nested(child)
+		}
+	}
+	nested(ws)
+	for _, ref := range ws.Modules {
+		if member, ok := ws.Member(ref.Name); ok && member.Workspace != ws.Name {
+			owners[ref.Name] = member.Workspace
+		}
+	}
+	for _, imported := range ws.Workspaces {
+		delete(owners, imported.Name)
+	}
+	return owners
+}
+
+// matchingHold finds the usable hold of the checked workspace on p's exact
+// pin. It never answers for a pin an imported workspace declares: that
+// workspace's own hold does (matchingInheritedHold).
 func matchingHold(holds []pinHold, usable []bool, p *currencyPin) (*pinHold, int) {
+	if p.declaredBy != "" {
+		return nil, -1
+	}
 	for i := range holds {
 		if usable[i] && holds[i].Name == p.name && strings.TrimSpace(holds[i].Pin) == p.version {
 			return &holds[i], i
