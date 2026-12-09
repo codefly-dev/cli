@@ -65,7 +65,7 @@ func importedPlatform(t *testing.T, manifests ...func(authority string) string) 
 		"owner/test":  {Branch: "main", Tip: tip, Tags: []string{"v1.0.0", "v1.1.0"}},
 		"owner/saas":  {Branch: "main", Tip: strings.Repeat("a", 40), Tags: []string{"v0.0.121", "v0.2.0"}},
 		"owner/model": {Branch: "main", Tip: strings.Repeat("b", 40), Tags: []string{"v0.1.14"}},
-		"owner/notes":  {Branch: "main", Tip: strings.Repeat("c", 40), Tags: []string{"v1.0.0"}},
+		"owner/notes": {Branch: "main", Tip: strings.Repeat("c", 40), Tags: []string{"v1.0.0"}},
 	}
 	previous := readSourceHead
 	readSourceHead = func(_ context.Context, source string) (*composition.SourceHead, error) {
