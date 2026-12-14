@@ -5051,6 +5051,7 @@ codefly ci lint --changed-file <path>             # Run agent-owned lint for aff
 codefly ci compile --changed-file <path>          # Run native compile/typecheck for affected services
 codefly ci test --base <revision>                 # Run tests for affected services
 codefly ci test --all --suite integration         # Use an advertised named suite
+codefly ci run --base <revision> --phase test --test-timeout 45m  # Widen the agents' test budget
 codefly ci build --base <revision>                # Build deployable artifacts for affected services
 codefly ci prerelease                            # Refuse a prerelease version pin (see below)
 ```
@@ -5061,6 +5062,13 @@ and service matrices belong to Codefly agents, not provider configuration.
 
 Tools, JSON, contracts, and configuration retain normal dependency-aware
 selection.
+
+`--test-timeout` (on `ci run` and `ci test`) forwards a Go duration to every
+selected agent's Test request; without it each agent keeps its own budget. The
+agent decides what the value bounds: the Go agents pass it to `go test
+-timeout`, which bounds each test binary and otherwise defaults to 30 minutes.
+A suite whose own deadline is longer than the agent's budget is cut at the
+agent's, so raise both together.
 
 Affected-service phase commands accept `--jobs` (`0` selects an automatic value
 capped at four) and `--fail-fast`. Outside the test phase, selected dependency

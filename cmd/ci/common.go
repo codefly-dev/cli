@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/codefly-dev/cli/pkg/orchestration"
 	"github.com/codefly-dev/core/architecture"
@@ -34,6 +35,28 @@ var initOnly bool
 
 // Test suites selected for CI. Empty means each agent's advertised default.
 var testSuites []string
+
+// ciTestTimeout is the budget forwarded to each agent's Test request. Empty
+// leaves the agent's own default in force.
+var ciTestTimeout string
+
+const ciTestTimeoutUsage = "Test budget forwarded to each agent's Test request, as a Go duration (e.g. 45m); the agent decides what it bounds (Go: the whole test binary). Default: each agent's own budget"
+
+// validateTestTimeout refuses a budget no agent could honour before any
+// service starts, so a typo is not discovered after the dependencies are up.
+func validateTestTimeout(value string) error {
+	if value == "" {
+		return nil
+	}
+	budget, err := time.ParseDuration(value)
+	if err != nil {
+		return fmt.Errorf("--test-timeout %q is not a duration (e.g. 45m): %w", value, err)
+	}
+	if budget <= 0 {
+		return fmt.Errorf("--test-timeout %q must be positive", value)
+	}
+	return nil
+}
 
 // temporaryPorts asks the runtime allocator for OS-probed ephemeral ports so a
 // CI run's port space cannot collide with another run's on the same host.
