@@ -65,6 +65,9 @@ var TestCmd = &cobra.Command{
 		cli.Init()
 		defer services.ClearAgents()
 
+		if err := validateTestTimeout(ciTestTimeout); err != nil {
+			return err
+		}
 		workspace, err := common.LoadWorkspaceWithPinnedModules(ctx)
 		if err != nil {
 			return err
@@ -152,7 +155,7 @@ func initTestService(ctx context.Context, workspace *resources.Workspace, module
 }
 
 func testRequestForSuite(suite string, failFast bool) *runtimev1.TestRequest {
-	return &runtimev1.TestRequest{Suite: suite, FailFast: failFast}
+	return &runtimev1.TestRequest{Suite: suite, FailFast: failFast, Timeout: ciTestTimeout}
 }
 
 func testService(ctx context.Context, flow *orchestration.Flow) error {
@@ -173,6 +176,7 @@ func init() {
 	TestCmd.Flags().BoolVar(&initOnly, "init-only", false, "Initialize service only, i.e. without running it")
 	TestCmd.Flags().BoolVar(&loadOnly, "load-only", false, "LoadRequired service only, i.e. without running it")
 	TestCmd.Flags().StringSliceVar(&testSuites, "suite", nil, "Named test suite to run (repeatable; default: each agent's advertised default)")
+	TestCmd.Flags().StringVar(&ciTestTimeout, "test-timeout", "", ciTestTimeoutUsage)
 	bindSchedulingFlags(TestCmd)
 	bindReportFlags(TestCmd)
 }

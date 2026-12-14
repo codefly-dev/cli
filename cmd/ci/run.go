@@ -45,6 +45,9 @@ var RunCmd = &cobra.Command{
 
 		cli.Init()
 		defer services.ClearAgents()
+		if err := validateTestTimeout(ciTestTimeout); err != nil {
+			return err
+		}
 		workspace, err := common.LoadWorkspaceWithPinnedModules(ctx)
 		if err != nil {
 			return err
@@ -254,6 +257,7 @@ func init() {
 	RunCmd.Flags().BoolVar(&runAllowServiceOverrides, "allow-service-overrides", false, "Run against the machine-local per-service overrides in "+resources.LocalOverlayConfigurationName+" instead of refusing")
 	RunCmd.Flags().StringVar(&runtimeContext, "runtime-context", "free", "Runtime context for validation and tests")
 	RunCmd.Flags().StringSliceVar(&testSuites, "suite", nil, "Named test suite to run during the test phase (repeatable; default: each agent's advertised default)")
+	RunCmd.Flags().StringVar(&ciTestTimeout, "test-timeout", "", ciTestTimeoutUsage)
 	RunCmd.Flags().BoolVar(&temporaryPorts, "temporary-ports", false, "Allocate OS-probed ephemeral ports so this CI run's port space cannot collide with another run on the host")
 	RunCmd.Flags().StringSliceVar(&portOverrideFlags, "override-port", nil, "Pin an endpoint to a host port (endpoint=port, e.g. app/subject/rest=45001; repeatable)")
 	RunCmd.Flags().BoolVar(&ciAuditIncludeOutdated, "audit-outdated", true, "Include outdated dependencies in audit evidence")

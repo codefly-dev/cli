@@ -1172,6 +1172,7 @@ Flags:
       --silent strings                         Silent services
       --suite strings                          Named test suite to run during the test phase (repeatable; default: each agent's advertised default)
       --temporary-ports[=true|false]           Allocate OS-probed ephemeral ports so this CI run's port space cannot collide with another run on the host
+      --test-timeout string                    Test budget forwarded to each agent's Test request, as a Go duration (e.g. 45m); the agent decides what it bounds (Go: the whole test binary). Default: each agent's own budget
 ```
 
 ## `codefly ci test`
@@ -1201,6 +1202,7 @@ Flags:
       --scope string              Runtime scope (for testing encapsulation)
       --silent strings            Silent services
       --suite strings             Named test suite to run (repeatable; default: each agent's advertised default)
+      --test-timeout string       Test budget forwarded to each agent's Test request, as a Go duration (e.g. 45m); the agent decides what it bounds (Go: the whole test binary). Default: each agent's own budget
 ```
 
 ## `codefly clear`
