@@ -239,9 +239,9 @@ func addModule(name string) (result error) {
 
 	// In non-interactive mode (--yes), skip confirmation
 	if !moduleWithDefault {
-		confirm, err := confirmed(ctx, fmt.Sprintf("Add a module in your workspace <%s>?", workspace.Name))
-		if err != nil {
-			return err
+		confirm, confirmErr := confirmed(ctx, fmt.Sprintf("Add a module in your workspace <%s>?", workspace.Name))
+		if confirmErr != nil {
+			return confirmErr
 		}
 		if !confirm {
 			cli.Header(2, "Received loud and clear!")
