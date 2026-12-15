@@ -736,8 +736,14 @@ func (flow *Flow) SelectableRuntimeContexts() []string {
 		return nil
 	}
 	selectable := map[string]bool{flow.runtimeContext: true}
-	if flow.preferences != nil && flow.preferences.Runtime != nil {
-		preferences := flow.preferences.Runtime
+	layers := []*resources.RuntimePreferences{flow.runProfile.Runtime}
+	if flow.preferences != nil {
+		layers = append(layers, flow.preferences.Runtime)
+	}
+	for _, preferences := range layers {
+		if preferences == nil {
+			continue
+		}
 		if preferences.Default != "" {
 			selectable[preferences.Default] = true
 		}
@@ -756,9 +762,12 @@ func (flow *Flow) SelectableRuntimeContexts() []string {
 	return contexts
 }
 
-// runtimeContextFor resolves the runtime context for a service: the developer's
-// per-service/per-agent preference (~/.codefly/preferences.yaml) wins, else the
-// global runtime context the run was launched with. This is what lets
+// runtimeContextFor resolves the runtime context for a service. The run's own
+// selection wins — its named profile and its --runtime-context-for flags, as
+// WithRunProfile received them — then the developer's per-service/per-agent
+// preference (preferences.codefly.yaml), else the global runtime context the
+// run was launched with. The run outranks the file because the file is a
+// standing default and the run is what was asked for now. This is what lets
 // `codefly run service mind` run mind native (fast local Go) while its postgres
 // dependency runs nix (Docker-free), with no committed project config.
 func (flow *Flow) runtimeContextFor(svc *resources.Service) string {
@@ -770,7 +779,16 @@ func (flow *Flow) runtimeContextFor(svc *resources.Service) string {
 	if svc != nil {
 		serviceName = svc.Name
 	}
-	return flow.preferences.RuntimeContextFor(serviceName, agentName, flow.runtimeContext)
+	preferred := flow.preferences.RuntimeContextFor(serviceName, agentName, flow.runtimeContext)
+	unique := ""
+	if svc != nil {
+		// A service with no module has no canonical name for a run to have
+		// selected it by; its agent and the default still apply.
+		if identity, err := svc.Identity(); err == nil {
+			unique = identity.Unique()
+		}
+	}
+	return flow.runProfile.RuntimeContextFor(unique, agentName, preferred)
 }
 
 // ServiceRuntimeContext is the runtime context a service runs in, as this run

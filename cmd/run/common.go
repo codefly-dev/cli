@@ -1,5 +1,12 @@
 package run
 
+import (
+	"fmt"
+	"strings"
+
+	"github.com/codefly-dev/core/resources"
+)
+
 // Run codefly frontend companion
 var withCLIServer bool
 
@@ -33,6 +40,44 @@ var excludeWorkspaceConfigurations []string
 
 // Named workspace run profile.
 var profile string
+
+// Runtime contexts this run selects for some of its services, over the launch
+// context and over preferences.codefly.yaml: each entry is "<service>=<context>"
+// or "agent:<agent>=<context>".
+var runtimeContextFor []string
+
+// RuntimeContextForUsage documents --runtime-context-for.
+const RuntimeContextForUsage = "Runtime context of one service or of every service of an agent, for this run (repeatable): <service>=<context> or agent:<agent>=<context>, e.g. billing/orders=container"
+
+// parseRuntimeContextFor reads --runtime-context-for into the run's own runtime
+// selection. It only reads the shape: core validates the contexts and resolves
+// the services against the composition, with the run profile's.
+func parseRuntimeContextFor(entries []string) (*resources.RuntimePreferences, error) {
+	var selection *resources.RuntimePreferences
+	for _, entry := range entries {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		target, selected, ok := strings.Cut(entry, "=")
+		target, selected = strings.TrimSpace(target), strings.TrimSpace(selected)
+		if !ok || target == "" || selected == "" {
+			return nil, fmt.Errorf("--runtime-context-for %q is malformed: expected <service>=<context> or agent:<agent>=<context>", entry)
+		}
+		if selection == nil {
+			selection = &resources.RuntimePreferences{ByAgent: map[string]string{}, ByService: map[string]string{}}
+		}
+		into, key := selection.ByService, target
+		if agent, named := strings.CutPrefix(target, "agent:"); named {
+			into, key = selection.ByAgent, strings.TrimSpace(agent)
+		}
+		if previous, repeated := into[key]; repeated && previous != selected {
+			return nil, fmt.Errorf("--runtime-context-for names %q twice, as %q and as %q", target, previous, selected)
+		}
+		into[key] = selected
+	}
+	return selection, nil
+}
 
 // With fixture across the runtime
 var fixture string

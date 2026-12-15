@@ -5097,6 +5097,7 @@ Flags:
       --recover-service-once string               Restart the named module/service once if its workload exits after startup
       --remote strings                            Remote services
       --runtime-context string                    Runtime context for the flow (native/container/nix/free; free picks the first advertised backend) (default "free")
+      --runtime-context-for strings               Runtime context of one service or of every service of an agent, for this run (repeatable): <service>=<context> or agent:<agent>=<context>, e.g. billing/orders=container
       --service-path string                       Path to the service
       --set strings                               Per-service runtime env override (repeatable), e.g. --set warden:CODEFLY__FIXTURE=dogfood
       --silent strings                            Silence services in CLI output
@@ -5124,6 +5125,7 @@ Flags:
       --naming-scope string                       Runtime naming scope: fold a scope into port derivation for a disjoint port set (parallel runs / test encapsulation)
       --profile string                            Named workspace run profile
       --readiness-timeout duration                Maximum time to wait for the flow to become ready (default 5m0s)
+      --runtime-context-for strings               Runtime context of one service or of every service of an agent, for this run (repeatable): <service>=<context> or agent:<agent>=<context>, e.g. billing/orders=container
       --set strings                               Per-service runtime env override (repeatable), e.g. --set warden:CODEFLY__FIXTURE=dogfood
       --silent strings                            Silence services in CLI output
       --temporary-ports[=true|false]              Run this flow as a disposable invocation: OS-probed ephemeral ports plus a generated naming scope isolating its agents, containers and runtime state (advanced; not previewable via show network). The Codefly SDK sets it for test-owned dependency stacks. Passing --naming-scope wins, and passing it empty asks for no scope at all
@@ -5152,6 +5154,7 @@ Flags:
       --profile string                            Named workspace run profile
       --readiness-timeout duration                Maximum time to wait for the flow to become ready (default 10m0s)
       --runtime-context string                    Runtime context for the flow (native/container/nix/free) (default "free")
+      --runtime-context-for strings               Runtime context of one service or of every service of an agent, for this run (repeatable): <service>=<context> or agent:<agent>=<context>, e.g. billing/orders=container
       --set strings                               Per-service runtime env override (repeatable)
       --silent strings                            Silence services in CLI output
       --start-docker[=true|false]                 Auto-start a local Docker engine if a service needs Docker and it isn't running (default true)
