@@ -5,7 +5,6 @@ import (
 
 	"github.com/codefly-dev/cli/cmd/common"
 	"github.com/codefly-dev/cli/pkg/cli"
-	"github.com/codefly-dev/cli/pkg/cli/models"
 	"github.com/codefly-dev/core/resources"
 	"github.com/spf13/cobra"
 )
@@ -74,10 +73,11 @@ func addLibrary(name string) error {
 		languages = []string{"go"} // Default to Go
 	}
 
-	confirm := models.Confirm(ctx,
-		fmt.Sprintf("Add library <%s> with languages %v to workspace <%s>?",
-			name, languages, workspace.Name),
-		true)
+	confirm, err := confirmed(ctx, fmt.Sprintf("Add library <%s> with languages %v to workspace <%s>?",
+		name, languages, workspace.Name))
+	if err != nil {
+		return err
+	}
 	if !confirm {
 		cli.Header(2, "Cancelled.")
 		return nil
@@ -108,9 +108,10 @@ func addLibraryAsSubmodule(workspace *resources.Workspace, name string) error {
 		branch = "main"
 	}
 
-	confirm := models.Confirm(ctx,
-		fmt.Sprintf("Add library <%s> from %s as git submodule?", name, libraryGitRemote),
-		true)
+	confirm, err := confirmed(ctx, fmt.Sprintf("Add library <%s> from %s as git submodule?", name, libraryGitRemote))
+	if err != nil {
+		return err
+	}
 	if !confirm {
 		cli.Header(2, "Cancelled.")
 		return nil

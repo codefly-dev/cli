@@ -5,7 +5,6 @@ import (
 
 	"github.com/codefly-dev/cli/cmd/common"
 	"github.com/codefly-dev/cli/pkg/cli"
-	"github.com/codefly-dev/cli/pkg/cli/models"
 	"github.com/codefly-dev/core/resources"
 	"github.com/spf13/cobra"
 )
@@ -104,9 +103,10 @@ func addJob(name string) error {
 		timeout = "30m"
 	}
 
-	confirm := models.Confirm(ctx,
-		fmt.Sprintf("Add job <%s> to module <%s>?", name, moduleName),
-		true)
+	confirm, err := confirmed(ctx, fmt.Sprintf("Add job <%s> to module <%s>?", name, moduleName))
+	if err != nil {
+		return err
+	}
 	if !confirm {
 		cli.Header(2, "Cancelled.")
 		return nil
