@@ -4,10 +4,10 @@
 // Each of those agents may publish a usage contract (codefly/usage/v1) — the
 // rules for code that consumes the services it manages. This package gathers
 // the contracts over the service's declared dependencies, asks the service's
-// own language plugin for its semantic index, and reports where a rule's
-// detect clause matches. The contract and the matching are core's
-// (contracts/usage); the source is read by the plugin. Nothing here parses a
-// contract or a source file itself.
+// own language plugin (or the shared source engine) for its semantic index,
+// and reports where a rule's detect clause matches. The contract and matching
+// belong to core (contracts/usage); source inspection belongs to the plugin
+// or shared engine. Nothing here parses a contract or a source file itself.
 package usagelint
 
 import (
@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/codefly-dev/cli/pkg/engine"
 	"github.com/codefly-dev/core/agents"
 	"github.com/codefly-dev/core/agents/contract"
 	"github.com/codefly-dev/core/agents/manager"
@@ -26,6 +27,8 @@ import (
 	codev1 "github.com/codefly-dev/core/generated/go/codefly/services/code/v1"
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/services"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // Source is one owner's usage contract as its agent advertised it.
@@ -179,19 +182,31 @@ func Run(ctx context.Context, workspace *resources.Workspace, module *resources.
 	if len(sources) == 0 {
 		return Check(resources.WithUnique(service).Unique(), sources, nil)
 	}
-	// The Code endpoint resolves the declared source. Usage lint also applies
-	// to services whose runtime has no listener.
+	// Prefer the plugin's source semantics. A primitive may publish a usage
+	// contract without implementing Code; the engine already owns source
+	// inspection for that case, including files alongside its migrations.
 	client := codev1.NewCodeClient(conn.GRPCConn())
-	response, err := client.Execute(ctx, &codev1.CodeRequest{Operation: &codev1.CodeRequest_GetSemanticIndex{GetSemanticIndex: &codev1.GetSemanticIndexRequest{}}})
+	request := &codev1.CodeRequest{Operation: &codev1.CodeRequest_GetSemanticIndex{GetSemanticIndex: &codev1.GetSemanticIndexRequest{}}}
+	response, err := client.Execute(ctx, request)
+	if status.Code(err) == codes.Unimplemented || (err == nil && response.GetFailure().GetCode() == basev1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPERATION) {
+		// Use the same source-root resolution as other engine callers, never
+		// a guessed "code" subdirectory or a list of primitive agent names.
+		host, hostErr := engine.NewWorkspaceHost(engine.Config{Root: engine.AgentSourceRoot(ctx, service.Dir()), LogWriter: logWriter})
+		if hostErr != nil {
+			return nil, fmt.Errorf("inspect source of %s: %w", service.Name, hostErr)
+		}
+		defer host.Close()
+		response, err = host.Source().ExecuteCode(ctx, request)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("semantic index of %s: %w", service.Name, err)
 	}
+	if failure := response.GetFailure(); failure != nil {
+		return nil, fmt.Errorf("semantic index of %s: %s", service.Name, failure.GetMessage())
+	}
 	index := response.GetGetSemanticIndex()
 	if index == nil {
-		if failure := response.GetFailure(); failure != nil {
-			return nil, fmt.Errorf("semantic index of %s: %s", service.Name, failure.GetMessage())
-		}
-		return nil, fmt.Errorf("the plugin of %s returned no semantic index, so its source cannot be checked", service.Name)
+		return nil, fmt.Errorf("no semantic index for %s, so its source cannot be checked", service.Name)
 	}
 	return Check(resources.WithUnique(service).Unique(), sources, index)
 }
