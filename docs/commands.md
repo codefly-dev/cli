@@ -397,6 +397,35 @@ validates the selected profile and all references before starting agents.
 Repeatable `--exclude-dependency` values add to the profile's service
 exclusions.
 
+A profile also says how its services run, and a run can say it for itself:
+
+```yaml
+run-profiles:
+  built:
+    runtime:
+      default: native            # optional
+      by-agent:
+        python-fastapi: container
+      by-service:
+        users/accounts: container
+```
+
+```sh
+codefly run service --profile built
+codefly run service --runtime-context-for users/accounts=container
+codefly run service --runtime-context-for agent:go-grpc=container
+```
+
+`runtime` selects a runtime context by service, then by agent, then by its
+default. `--runtime-context-for` is repeatable and outranks the profile key by
+key. The run's selection outranks `preferences.codefly.yaml`, a developer's
+standing default, which outranks `--runtime-context`. An unknown context, an
+unknown service and an agent no service uses are refused before anything
+starts, in a profile, on the flag and in the preferences file alike; that file
+names a service by `module/service` or, when unambiguous, by bare name. A service an agent can
+start from its built image runs from that image under `container`; see
+[local container runtime images](development-loop.md#local-container-runtime-images).
+
 The two lists are coupled when a workspace configuration names an excluded
 service: excluding a producer from the run leaves any
 `${endpoint:<module>/<service>/<endpoint>}` reference to it with nothing to

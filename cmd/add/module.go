@@ -10,7 +10,6 @@ import (
 
 	"github.com/codefly-dev/cli/cmd/common"
 	"github.com/codefly-dev/cli/pkg/cli"
-	"github.com/codefly-dev/cli/pkg/cli/models"
 	"github.com/codefly-dev/core/actions/actions"
 	actionsmodule "github.com/codefly-dev/core/actions/module"
 	"github.com/codefly-dev/core/resources"
@@ -240,7 +239,10 @@ func addModule(name string) (result error) {
 
 	// In non-interactive mode (--yes), skip confirmation
 	if !moduleWithDefault {
-		confirm := models.Confirm(ctx, fmt.Sprintf("Add a module in your workspace <%s>?", workspace.Name), true)
+		confirm, confirmErr := confirmed(ctx, fmt.Sprintf("Add a module in your workspace <%s>?", workspace.Name))
+		if confirmErr != nil {
+			return confirmErr
+		}
 		if !confirm {
 			cli.Header(2, "Received loud and clear!")
 			return nil

@@ -5,7 +5,6 @@ import (
 
 	"github.com/codefly-dev/cli/cmd/common"
 	"github.com/codefly-dev/cli/pkg/cli"
-	"github.com/codefly-dev/cli/pkg/cli/models"
 	"github.com/codefly-dev/core/resources"
 	"github.com/spf13/cobra"
 )
@@ -106,10 +105,11 @@ func addLibraryDependency(libraryName string) error {
 		version = fmt.Sprintf("^%s", lib.Version)
 	}
 
-	confirm := models.Confirm(ctx,
-		fmt.Sprintf("Add library <%s> (%s) as dependency to service <%s/%s>?",
-			libraryName, version, moduleName, serviceName),
-		true)
+	confirm, err := confirmed(ctx, fmt.Sprintf("Add library <%s> (%s) as dependency to service <%s/%s>?",
+		libraryName, version, moduleName, serviceName))
+	if err != nil {
+		return err
+	}
 	if !confirm {
 		cli.Header(2, "Cancelled.")
 		return nil

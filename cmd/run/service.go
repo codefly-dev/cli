@@ -1046,7 +1046,11 @@ func newRunFlow(ctx context.Context, workspace *resources.Workspace, module *res
 		return nil, w.Wrap(attachErr)
 	}
 	flow.WithRemotes(remoteServices)
-	resolvedProfile, err := workspace.ResolveRunProfile(ctx, profile, resources.RunProfile{ExcludeDependencies: excludeDependencies, ExcludeWorkspaceConfigurations: excludeWorkspaceConfigurations})
+	runtimeSelection, err := parseRuntimeContextFor(runtimeContextFor)
+	if err != nil {
+		return nil, w.Wrap(err)
+	}
+	resolvedProfile, err := workspace.ResolveRunProfile(ctx, profile, resources.RunProfile{ExcludeDependencies: excludeDependencies, ExcludeWorkspaceConfigurations: excludeWorkspaceConfigurations, Runtime: runtimeSelection})
 	if err != nil {
 		return nil, w.Wrap(err)
 	}
@@ -1216,6 +1220,7 @@ func init() {
 	ServiceCmd.Flags().StringVar(&environmentName, "env", orchestration.LocalEnvironmentName, "Workspace environment to run")
 	ServiceCmd.Flags().StringSliceVar(&silent, "silent", nil, "Silence services in CLI output")
 	ServiceCmd.Flags().StringVar(&profile, "profile", "", "Named workspace run profile")
+	ServiceCmd.Flags().StringSliceVar(&runtimeContextFor, "runtime-context-for", nil, RuntimeContextForUsage)
 	ServiceCmd.Flags().StringSliceVar(&excludeDependencies, "exclude-dependency", nil, "Exclude optional dependency services from the run (repeatable, e.g. infra/temporal)")
 	ServiceCmd.Flags().StringSliceVar(&excludeWorkspaceConfigurations, "exclude-workspace-configuration", nil, "Exclude a workspace configuration group from the run, with the producers its values name (repeatable)")
 	ServiceCmd.Flags().StringVar(&fixture, "fixture", "", "Fixture override (defaults to the selected Codefly environment)")

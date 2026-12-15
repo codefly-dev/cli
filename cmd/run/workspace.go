@@ -141,6 +141,7 @@ func init() {
 	WorkspaceCmd.Flags().BoolVar(&headless, "headless", false, "Run without TUI (auto-enabled when no TTY, e.g. MCP, CI, pipes)")
 	WorkspaceCmd.Flags().Duration("readiness-timeout", 10*time.Minute, "Maximum time to wait for the flow to become ready")
 	WorkspaceCmd.Flags().StringVar(&profile, "profile", "", "Named workspace run profile")
+	WorkspaceCmd.Flags().StringSliceVar(&runtimeContextFor, "runtime-context-for", nil, RuntimeContextForUsage)
 	WorkspaceCmd.Flags().StringSliceVar(&excludeDependencies, "exclude-dependency", nil, "Exclude optional dependency services from the run (repeatable, e.g. infra/temporal)")
 	WorkspaceCmd.Flags().StringSliceVar(&excludeWorkspaceConfigurations, "exclude-workspace-configuration", nil, "Exclude a workspace configuration group from the run, with the producers its values name (repeatable)")
 	WorkspaceCmd.Flags().StringSliceVar(&setOverrides, "set", nil, "Per-service runtime env override (repeatable)")

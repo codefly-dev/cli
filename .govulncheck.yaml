@@ -15,25 +15,9 @@
 # Re-review every entry monthly; remove entries as soon as an upstream fix
 # is released.
 
-suppressions:
-  - id: GO-2026-5932
-    module: golang.org/x/crypto
-    reason: |
-      x/crypto/openpgp is deprecated-by-design and has no fixed version
-      (Fixed: N/A). The CLI's own reach through go-github/v37 was removed
-      by upgrading to go-github/v89, which no longer imports openpgp. The
-      only remaining reach is core's releaseupdate package → its
-      go-selfupdate dependency, which uses openpgp to verify GPG-signed
-      release artifacts during `codefly` self-update — an intended,
-      signature-verification code path, not spurious. That module is
-      pinned via codefly-dev/core and cannot be migrated from this repo.
-      2026-09-14 re-review: still Fixed: N/A. Every trace is the
-      pkg/cliupdate → releaseupdate.init → openpgp/{armor,elgamal,packet,
-      s2k} package-init chain, plus one openpgp/errors StructuralError
-      .Error reached through generic error formatting — no new call path.
-      Follow-up unchanged and still not landed: core migrates
-      releaseupdate/go-selfupdate off x/crypto/openpgp. Drop this entry
-      once that ships.
-      2026-10-30 re-review: govulncheck 1.9.0 (db 2026-10-27) still reports
-      one module-level trace, no symbol reached, Fixed still N/A.
-    reviewed: 2026-10-30
+# GO-2026-5932 (golang.org/x/crypto/openpgp) was suppressed here until
+# 2026-12-15. Its only reach was core's releaseupdate -> go-selfupdate, which
+# has since moved to ProtonMail/go-crypto: no package of this module imports
+# x/crypto/openpgp on any platform, and govulncheck 1.9.0 (db 2026-12-11)
+# reports no finding. The entry was dropped rather than re-dated.
+suppressions: []

@@ -221,7 +221,7 @@ func TestANativeDeliveryRetriesExactlyTheRefusalsThatMeanNotServingYet(t *testin
 	} {
 		t.Run(class.name, func(t *testing.T) {
 			attempts := 0
-			err := testDelivery(hostAlwaysReady, func(ctx context.Context) error {
+			delivery := testDelivery(hostAlwaysReady, func(ctx context.Context) error {
 				attempts++
 				if attempts == 1 {
 					failure := class.fail(ctx)
@@ -229,7 +229,15 @@ func TestANativeDeliveryRetriesExactlyTheRefusalsThatMeanNotServingYet(t *testin
 					return failure
 				}
 				return nil
-			}).run(context.Background())
+			})
+			// What is held here is which refusal is asked again, never how fast
+			// the host answers. The first attempt is a real client against a
+			// real listener (key generation, dial, RPC), and under the shared
+			// two-second bound a loaded runner turned the refusal it was
+			// waiting for into "context deadline exceeded". Every case ends on
+			// its first or second attempt, so the bound is never what ends one.
+			delivery.schedule.Deadline = time.Minute
+			err := delivery.run(context.Background())
 			if class.retried {
 				require.NoError(t, err)
 				require.Equal(t, 2, attempts)

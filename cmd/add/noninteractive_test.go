@@ -165,3 +165,37 @@ func TestAddLibraryWithYesNeedsNoTerminal(t *testing.T) {
 		t.Fatalf("no library was created under %s", filepath.Join(root, "libraries", "shared"))
 	}
 }
+
+// Without a terminal the confirmation cannot be shown. That used to be taken
+// for a refusal: `codefly add module shop` printed that it had heard, created
+// nothing and exited 0. It now says it could not ask and names --yes, and with
+// --yes it creates the module.
+func TestAddModuleWithoutATerminalSaysItCouldNotAsk(t *testing.T) {
+	root := addTestWorkspace(t)
+	previous := moduleWithDefault
+	t.Cleanup(func() { moduleWithDefault = previous })
+
+	moduleWithDefault = false
+	err := addModule("shop")
+	if err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("addModule without a terminal = %v, want an error naming --yes", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "modules", "shop")); !os.IsNotExist(statErr) {
+		t.Fatalf("a refused add left a module directory behind: %v", statErr)
+	}
+
+	moduleWithDefault = true
+	if err := addModule("shop"); err != nil {
+		t.Fatalf("addModule --yes: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(root, "modules", "shop", resources.ModuleConfigurationName)); statErr != nil {
+		t.Fatalf("addModule --yes created no module: %v", statErr)
+	}
+	workspace, err := resources.LoadWorkspaceFromDir(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !workspace.ExistsModule("shop") {
+		t.Fatal("the workspace does not declare the added module")
+	}
+}

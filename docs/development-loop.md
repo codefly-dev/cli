@@ -104,6 +104,41 @@ previously delivered exporter require a normal render to enable telemetry.
 
 ## Local container runtime images
 
+To run a service from the image its recipe builds, the artifact a deployment
+runs, select the container backend for it when you run:
+
+```sh
+codefly run service --runtime-context-for billing/orders=container
+codefly run service --runtime-context-for agent:python-fastapi=container
+codefly run service --profile built
+```
+
+The flag is repeatable and takes a service (`module/service` or an unambiguous
+name) or `agent:<name>`. A profile is the shared, named form, declared under
+`run-profiles` in `workspace.codefly.yaml` ([run profiles](commands.md)):
+
+```yaml
+run-profiles:
+  built:
+    runtime:
+      by-agent:
+        python-fastapi: container
+      by-service:
+        billing/orders: container
+```
+
+Every other service keeps the context the run was launched with. A developer's
+standing default for one machine goes in `preferences.codefly.yaml` (same
+`runtime:` block, not committed); the run's selection outranks it.
+`--runtime-context container` selects the backend for the whole run.
+
+An agent whose runtime advertises `runtime-init-image/v1` then starts the image
+described below, with no source mounted and no hot reload; a source change
+reaches the service on the next run. The go-grpc and python-fastapi agents do,
+as the container-only document agents already did. An agent that does not
+advertise it keeps its own container behaviour, typically the checkout mounted
+into a toolchain image.
+
 After selecting the container backend, the CLI loads and initializes the agent's
 builder and asks it for its recipe when the manifest names no runtime image.
 A single-image recipe is built using the
