@@ -419,7 +419,10 @@ codefly run service --runtime-context-for agent:go-grpc=container
 `runtime` selects a runtime context by service, then by agent, then by its
 default. `--runtime-context-for` is repeatable and outranks the profile key by
 key. The run's selection outranks `preferences.codefly.yaml`, a developer's
-standing default, which outranks `--runtime-context`. A service an agent can
+standing default, which outranks `--runtime-context`. An unknown context, an
+unknown service and an agent no service uses are refused before anything
+starts, in a profile, on the flag and in the preferences file alike; that file
+names a service by `module/service` or, when unambiguous, by bare name. A service an agent can
 start from its built image runs from that image under `container`; see
 [local container runtime images](development-loop.md#local-container-runtime-images).
 

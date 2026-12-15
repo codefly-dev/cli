@@ -41,6 +41,7 @@ func TestTheRunSelectsAServiceRuntimeContextOverPreferences(t *testing.T) {
 	}{
 		{name: "launch context alone", want: resources.RuntimeContextNative},
 		{name: "preferences over the launch context", preferences: "runtime:\n    by-service:\n        api: nix\n", want: resources.RuntimeContextNix},
+		{name: "preferences by module/service", preferences: "runtime:\n    by-service:\n        app/api: nix\n", want: resources.RuntimeContextNix},
 		{name: "profile over preferences", preferences: "runtime:\n    by-service:\n        api: nix\n", profile: "built", want: resources.RuntimeContextContainer},
 		{name: "flag by service", flags: []string{"app/api=container"}, want: resources.RuntimeContextContainer},
 		{name: "flag by agent", flags: []string{"agent:absent=container"}, want: resources.RuntimeContextContainer},
@@ -104,4 +105,28 @@ func TestRuntimeContextForRefusesWhatItCannotRead(t *testing.T) {
 	none, err := parseRuntimeContextFor(nil)
 	require.NoError(t, err)
 	require.Nil(t, none)
+}
+
+// A preferences file that names a context nothing runs in used to be logged
+// and dropped, and the run went ahead on the launch context. The developer
+// wrote the file to change how the run starts, so the run says it cannot read it.
+func TestARunRefusesPreferencesItCannotApply(t *testing.T) {
+	useRunEnvironment(t, orchestration.LocalEnvironmentName)
+	previousRuntime, previousProfile, previousFor := runtimeContext, profile, runtimeContextFor
+	t.Cleanup(func() { runtimeContext, profile, runtimeContextFor = previousRuntime, previousProfile, previousFor })
+	t.Setenv(resources.CodeflyHomeEnv, t.TempDir())
+	t.Setenv(manager.AgentSourceEnv, "local")
+	t.Setenv(recoveryscope.EnvironmentVariable, "")
+	runtimeContext, profile, runtimeContextFor = resources.RuntimeContextNative, "", nil
+
+	workspace, module, service := loadRecoveryFixture(t, "runtime:\n    by-service:\n        api: docker\n")
+	_, err := newRunFlow(t.Context(), workspace, module, service)
+	require.ErrorContains(t, err, `unknown runtime context "docker"`)
+	require.ErrorContains(t, err, resources.UserPreferencesFile)
+
+	// An agent no service uses is refused too, by the run's own selection.
+	workspace, module, service = loadRecoveryFixture(t, "")
+	runtimeContextFor = []string{"agent:absnet=container"}
+	_, err = newRunFlow(t.Context(), workspace, module, service)
+	require.ErrorContains(t, err, `unknown agent "absnet"`)
 }

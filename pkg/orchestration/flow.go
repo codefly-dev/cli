@@ -711,14 +711,14 @@ func NewFlow(ctx context.Context, workspace *resources.Workspace, module *resour
 		return flow.CheckRoutingSnapshot(ctx, flow.workspace)
 	}
 	world.runtimeContextFor = flow.runtimeContextFor
-	// Per-developer runtime preferences (~/.codefly/preferences.yaml). Best
-	// effort: a missing file = empty prefs (everything falls back to the global
-	// runtime context); a malformed file is logged, not fatal — debugging should
-	// never be blocked by a bad preference file.
+	// Per-developer runtime preferences (preferences.codefly.yaml). A missing
+	// file is empty preferences. A file that cannot be read as written refuses
+	// the run: ignoring it used to start every service on the launch context,
+	// which is exactly what the developer wrote the file to avoid, with one
+	// warning line to say so.
 	prefs, prefErr := resources.LoadUserPreferences(workspace.Dir())
 	if prefErr != nil {
-		w.Warn("ignoring malformed user preferences", wool.ErrField(prefErr))
-		prefs = &resources.UserPreferences{}
+		return nil, w.Wrapf(prefErr, "cannot use the runtime preferences")
 	}
 	flow.preferences = prefs
 
@@ -779,7 +779,6 @@ func (flow *Flow) runtimeContextFor(svc *resources.Service) string {
 	if svc != nil {
 		serviceName = svc.Name
 	}
-	preferred := flow.preferences.RuntimeContextFor(serviceName, agentName, flow.runtimeContext)
 	unique := ""
 	if svc != nil {
 		// A service with no module has no canonical name for a run to have
@@ -788,6 +787,7 @@ func (flow *Flow) runtimeContextFor(svc *resources.Service) string {
 			unique = identity.Unique()
 		}
 	}
+	preferred := flow.preferences.RuntimeContextForService(unique, serviceName, agentName, flow.runtimeContext)
 	return flow.runProfile.RuntimeContextFor(unique, agentName, preferred)
 }
 
