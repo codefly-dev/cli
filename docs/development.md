@@ -141,11 +141,16 @@ GOPRIVATE=github.com/codefly-dev/authority \
 ```
 
 Authority dependencies must resolve to released tags or commits merged into
-authority's `main`, never branch commits that a squash merge can orphan. The CLI
-uses `authority-client/go` and `hop/go` v0.2.0 (`414bf5f9`),
-`authority-core/go` v0.1.0 (`1f088761`, including RBAC-1), and the untagged
-`delivery/go`, `fixture-composition/go`, and `resources/go` modules at the same
-merged `1f088761` commit. It does not depend on authority's conformance module.
+authority's `main`, never branch commits that a squash merge can orphan. See
+`go.mod` for the pins.
+
+The `fixture-composition/go` v0.1.0 parser preserves the `enforcement` declarations
+that tell the local authority which module is protected by the hop and
+which checks calls in process. State each profile once in a module
+fragment. Both `codefly run` and `codefly generate fixture-composition` merge
+those fragments into the workspace document.
+A module serving methods needs a profile in its delivery or in that document.
+
 When changing these pins, regenerate `go.sum` with `go mod tidy`, run
 `go test ./...` (including `pkg/gitops` and `pkg/orchestration`), and run
 `go mod verify` with `GOWORK=off` so local replacements cannot mask a broken pin.

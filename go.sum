@@ -109,8 +109,8 @@ github.com/codefly-dev/authority/libraries/authority-core/go v0.3.0 h1:oo2f/0yfL
 github.com/codefly-dev/authority/libraries/authority-core/go v0.3.0/go.mod h1:aFlnrGu21IudGMZDQxoS40PO9EvgO+FHJVzpgUvTz+c=
 github.com/codefly-dev/authority/libraries/delivery/go v0.0.0-20261129221315-a99d7c853884 h1:rfC9GzslXsJMS0Kl83MyIsOGXPETgc0hhJuT9ZKXjI4=
 github.com/codefly-dev/authority/libraries/delivery/go v0.0.0-20261129221315-a99d7c853884/go.mod h1:XsOFnO2MQdr37vM3ULa0Uwi8ZWptyVx7hRSUyIdaZ1Q=
-github.com/codefly-dev/authority/libraries/fixture-composition/go v0.0.0-20261126210708-4135e4254c09 h1:Qx96WeWeDUF0blBfN4eM00659xon4QozxKK3o1GJm1o=
-github.com/codefly-dev/authority/libraries/fixture-composition/go v0.0.0-20261126210708-4135e4254c09/go.mod h1:cT4e/6bmlw6nXe8XteZKmkCeMyBcWL7eeJ76quqOjtk=
+github.com/codefly-dev/authority/libraries/fixture-composition/go v0.1.0 h1:XyxAQNWfaWbDyd9AzgQkFnYPL95ZJdiGyu0KHAmHhU8=
+github.com/codefly-dev/authority/libraries/fixture-composition/go v0.1.0/go.mod h1:cT4e/6bmlw6nXe8XteZKmkCeMyBcWL7eeJ76quqOjtk=
 github.com/codefly-dev/authority/libraries/hop/go v0.4.0 h1:d1J3rU4w7s2nc/eBbENLepYNMsR7+Hc4oebfLj8eFCY=
 github.com/codefly-dev/authority/libraries/hop/go v0.4.0/go.mod h1:l3BETlLMjdQSasKdrZS9Ub7kMMGm7nvjX6tOxICt81A=
 github.com/codefly-dev/authority/libraries/solutionhost/go v0.0.0-20261129221315-a99d7c853884 h1:PPYFp5hax750k7kex1+rUN7rguzWtk2A5j75IKldWko=

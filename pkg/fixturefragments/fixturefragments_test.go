@@ -167,3 +167,26 @@ func TestNothingIsDeclaredWithoutTheAuthority(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, declared)
 }
+
+// A local authority refuses a module serving methods when neither the
+// delivery nor the composition names the enforcement profile.
+func TestCompositionPreservesEnforcementProfiles(t *testing.T) {
+	workspace := composition(t, map[string]string{
+		"modules/playground/configurations/local/fixture-composition.yaml": head + `enforcement:
+  - {module: store, profile: hop}
+  - {module: chat, profile: in-process}
+`,
+	})
+	prepared, err := fixturefragments.Prepare(context.Background(), workspace, &environments.Environment{Name: "local"})
+	require.NoError(t, err)
+	merged, err := fixturefragments.Merged(context.Background(), workspace, []string{"local"})
+	require.NoError(t, err)
+	for _, content := range [][]byte{prepared.Content, merged} {
+		doc, err := fixturecomposition.Decode(content)
+		require.NoError(t, err)
+		require.ElementsMatch(t, []fixturecomposition.Enforcement{
+			{Module: "store", Profile: fixturecomposition.ProfileHop},
+			{Module: "chat", Profile: fixturecomposition.ProfileInProcess},
+		}, doc.Enforcement)
+	}
+}
