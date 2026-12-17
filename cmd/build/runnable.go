@@ -54,7 +54,7 @@ service prerequisites and internal library preparation are not yet supported.`,
 				return fmt.Errorf("image repository required")
 			}
 			image = (&resources.DockerImage{Repository: runnableRepository, Name: path.Join(r.Module(), r.Name), Tag: r.Version}).FullName()
-			if _, err := reference.ParseNormalizedNamed(image); err != nil {
+			if _, err = reference.ParseNormalizedNamed(image); err != nil {
 				return fmt.Errorf("invalid Runnable image name: %w", err)
 			}
 		}
@@ -76,19 +76,19 @@ service prerequisites and internal library preparation are not yet supported.`,
 			return err
 		}
 		if image != "" {
-			plan, err := runnableops.ImagePlan(ctx, workspace, r, output, runnableRepository, cmd.ErrOrStderr())
-			if err != nil {
-				return err
+			plan, imageErr := runnableops.ImagePlan(ctx, workspace, r, output, runnableRepository, cmd.ErrOrStderr())
+			if imageErr != nil {
+				return imageErr
 			}
-			id, err := orchestration.LoadRunnableImage(ctx, output, image, plan, cmd.ErrOrStderr())
-			if err != nil {
-				return err
+			id, imageErr := orchestration.LoadRunnableImage(ctx, output, image, plan, cmd.ErrOrStderr())
+			if imageErr != nil {
+				return imageErr
 			}
 			if runnableJSON {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"image": image, "local_image_id": id, "plan_digest": plan.GetDigest()})
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Loaded %s\nLocal image ID: %s\n", image, id)
-			return err
+			_, imageErr = fmt.Fprintf(cmd.OutOrStdout(), "Loaded %s\nLocal image ID: %s\n", image, id)
+			return imageErr
 		}
 		pkg, err := runnableops.Build(ctx, workspace, r, output, cmd.ErrOrStderr())
 		if err != nil {
