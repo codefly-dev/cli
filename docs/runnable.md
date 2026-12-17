@@ -19,6 +19,7 @@ not; nothing here is a promise about the unimplemented parts.
 | --- | --- |
 | `codefly add runnable <name> --agent=<name>:<version> --handler=<path>` | Create a declaration and scaffold through the real Builder agent |
 | `codefly build runnable <name> [--output=<new-directory>] [--json]` | Prepare and package through the agent, verify archive bytes, write `artifacts/runnable-package.json` |
+| `codefly build runnable <name> --image-repository=<prefix> [--json]` | Verify an image recipe and load the local image |
 | `codefly generate runnables [module] [--check]` | Derive a SERVICE-facility package for every gRPC method a module's contracts mark with the operation option |
 | `codefly generate runnable-bindings [--env=<env>] [--naming-scope=<scope>] [--call-endpoint=<module>/<service>/<endpoint>] [--check]` | Resolve the environment's scope selections, owner endpoints and declared `runnable-call-endpoint` into prepared bindings |
 | `codefly list runnables [--module=<m>] [--json]` | List the workspace's runnables with their immutable identity, pinned agent, execution facilities and timeout |
@@ -421,16 +422,58 @@ dependencies is missing. Reachability, credential resolution and platform
 compatibility are the installer's and launcher's responsibilities, not this
 command's.
 
+## Build a local image
+
+Start in a workspace with an authored Runnable. For a synthetic example,
+open `codefly-dev/runnable-go` at the matching revision and follow
+[Local image and I/O check](https://github.com/codefly-dev/runnable-go/blob/main/README.md#local-image-and-io-check).
+Use the local worktree when testing unreleased changes. The Go example
+uses a Go agent. The CLI accepts any agent implementing the same recipe contract.
+
+If `codefly build runnable --help` lacks `--image-repository`, build this
+checkout in a temporary directory. Run these commands from the CLI root
+and keep the same shell for the Go example.
+
+```sh
+scratch="$(mktemp -d)"
+go build -o "$scratch/codefly" ./cmd/codefly
+export PATH="$scratch:$PATH" CODEFLY_HOME="$scratch/home"
+codefly build runnable --help
+```
+
+The [command](../cmd/build/runnable.go) asks the [admitted Builder](../pkg/runnable/build.go)
+for a plan. [Orchestration](../pkg/orchestration/runnable_image.go) verifies
+the plan and loads it. From the CLI root run
+`go test ./pkg/orchestration -run '^TestRunnableImagePlan$' -count=1`
+to check the [refusal cases](../pkg/orchestration/runnable_image_test.go).
+Then, from the example workspace, run
+
+```sh
+codefly build runnable owner/increment --image-repository=local --json
+```
+
+This loads `local/owner/increment:<version>` through Docker Buildx. Rebuilding
+replaces the local tag. Use a disposable repository prefix and a local Docker
+context. The CLI admits the pinned agent, calls Builder.Build and verifies
+the entire emitted tree with Core before passing it to Buildx. The agent owns
+the platform, compilation, harness and Dockerfile. One self-contained output
+context and one platform are supported. The CLI rejects an unexpected tag,
+workspace context, auxiliary downloads and changed recipe files.
+
+The JSON reports `image`, `plan_digest` and `local_image_id`. These identify
+a local build only. Installation needs an independently published manifest
+digest and provenance. This mode skips archive packaging, produces no release
+descriptor and makes no registry push. Omit the flag for the existing archive
+path. Use a compatible agent with Builder.Build support.
+
 ## What the CLI does not implement yet
 
 None of the following exists in the CLI. There are no stub commands for them,
 because a stub would be indistinguishable from a capability:
 
-- **Image builds.** The current Runnable build command accepts native artifacts
-  only. It rejects build/schema/completion prerequisites and internal libraries
-  whose preparation is not implemented. (SERVICE-facility packages are
-  implemented — see [above](#derived-service-facility-packages) — and need no
-  build, because the owner's own builder already built the method.)
+- **Image publication and deployment.** A local image still requires a
+  reviewed publication and deployment path. Both build modes reject
+  build/schema/completion prerequisites and internal libraries.
 - **Register, activate, invoke, inspect.** These are Orchestration surfaces.
   The CLI calls them; it does not host a Task/effect scheduler. The local
   runner below is the process boundary they dispatch *through*, not a way to

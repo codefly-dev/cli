@@ -128,7 +128,7 @@ new runbook (and its skill) whenever you do a multi-step operational task a seco
 - **All CLI commands, by category** → [docs/commands.md](docs/commands.md)
 - **Every command and flag** (generated from the command tree; regenerate with `go test ./cmd -run TestCLIReferenceIsCurrent -update-reference`) → [docs/cli-reference.md](docs/cli-reference.md)
 - **Orchestration engine** → [docs/orchestration.md](docs/orchestration.md)
-- **Runnables** (what the CLI does with `runnable.codefly.yaml`, and what is deliberately not implemented yet) → [docs/runnable.md](docs/runnable.md)
+- **Runnables** — [commands and scope](docs/runnable.md) · [local image build and verification](docs/runnable.md#build-a-local-image)
 - **Product-owned selections** (Core resolution, local checkouts, evidence and execution blockers) → [docs/composition-selections.md](docs/composition-selections.md)
 - **Deployment completion stages** (rendered / applied / bootstrapped / healthy, bootstrap ordering, expand/contract schema rollout) → [docs/deployment-completion.md](docs/deployment-completion.md)
 - **Module manifests** (the one signed document per module: the environment's `host` block, its workloads, endpoints and authority request, what publish settles and signs, the delivery Job, the native run) → [docs/module-manifests.md](docs/module-manifests.md)

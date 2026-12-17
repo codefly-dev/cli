@@ -861,7 +861,7 @@ Flags:
 
 ## `codefly build runnable`
 
-Build and verify a Runnable package through its agent
+Build a Runnable archive or local image through its agent
 
 ```
 Generate and prepare the loaded Runnable through its agent, package an archive
@@ -873,7 +873,8 @@ bare name.
 The agent owns language tooling and the command that starts the harness. The
 archive is what a generated-service binding runs: the harness serves the
 contract and is called over the same transport an invocation Job uses. This
-command does not install a binding, invoke a task or build an image. Build-time
+command can instead load a local image with --image-repository. It never
+pushes an image, installs a binding or invokes a task. Build-time
 service prerequisites and internal library preparation are not yet supported.
 ```
 
@@ -884,8 +885,9 @@ codefly build runnable <name>
 Flags:
 
 ```
-      --json[=true|false]   Emit the verified Runnable package descriptor as JSON
-      --output string       New build directory (default: .codefly/build/runnables/module/name/version, replaced on each build)
+      --image-repository string   Build and load a local image under REPOSITORY/module/name:version (no push)
+      --json[=true|false]         Emit the package descriptor or local image identity as JSON
+      --output string             New build directory (default: .codefly/build/runnables/module/name/version, replaced on each build)
 ```
 
 ## `codefly build service`

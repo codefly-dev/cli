@@ -88,31 +88,9 @@ func create(ctx context.Context, workspace *resources.Workspace, r *resources.Ru
 // Build emits one verified release into a new caller-owned directory.
 // This is authoring/building; it does not install a binding or invoke a task.
 func Build(ctx context.Context, workspace *resources.Workspace, r *resources.Runnable, output string, logs io.Writer) (*basev1.RunnablePackage, error) {
-	if !filepath.IsAbs(output) {
-		return nil, fmt.Errorf("build output must be absolute")
-	}
-	if len(r.LibraryDependencies) != 0 {
-		return nil, fmt.Errorf("runnable builds with internal library dependencies are not implemented")
-	}
-	for _, dependency := range r.ServiceDependencies {
-		if dependency.Kind == resources.DependencyKindBuild || dependency.Kind == resources.DependencyKindSchema || dependency.Kind == resources.DependencyKindCompletion {
-			return nil, fmt.Errorf("runnable build prerequisite %s/%s [%s] is not yet supported", dependency.Module, dependency.Name, dependency.Kind)
-		}
-	}
-	// Claim the output directory before paying for an agent process: a reused
-	// directory is the common retry mistake and must not cost a subprocess, a
-	// gRPC handshake and a Load first.
-	if err := os.MkdirAll(filepath.Dir(output), 0700); err != nil {
-		return nil, err
-	}
-	if err := os.Mkdir(output, 0700); err != nil {
-		return nil, fmt.Errorf("build output must be new: %w", err)
-	}
-	client, closeAgent, err := load(ctx, workspace, r, logs)
+	client, closeAgent, err := beginBuild(ctx, workspace, r, output, logs)
 	if err != nil {
-		// Nothing has written to the directory yet, so removing it keeps a
-		// failed agent start from poisoning the output path for the retry.
-		return nil, errors.Join(err, os.Remove(output))
+		return nil, err
 	}
 	defer closeAgent()
 	preparedDir := filepath.Join(output, "prepared")
@@ -482,4 +460,55 @@ func assemble(ctx context.Context, workspace *resources.Workspace, r *resources.
 		})
 	}
 	return corerunnable.PreparePackage(pkg)
+}
+
+func beginBuild(ctx context.Context, workspace *resources.Workspace, r *resources.Runnable, output string, logs io.Writer) (builderv1.BuilderClient, func(), error) {
+	if !filepath.IsAbs(output) {
+		return nil, nil, fmt.Errorf("build output must be absolute")
+	}
+	if len(r.LibraryDependencies) != 0 {
+		return nil, nil, fmt.Errorf("runnable builds with internal library dependencies are not implemented")
+	}
+	for _, dependency := range r.ServiceDependencies {
+		if dependency.Kind == resources.DependencyKindBuild || dependency.Kind == resources.DependencyKindSchema || dependency.Kind == resources.DependencyKindCompletion {
+			return nil, nil, fmt.Errorf("runnable build prerequisite %s/%s [%s] is not yet supported", dependency.Module, dependency.Name, dependency.Kind)
+		}
+	}
+	// Claim the output directory before paying for an agent process: a reused
+	// directory is the common retry mistake and must not cost a subprocess, a
+	// gRPC handshake and a Load first.
+	if err := os.MkdirAll(filepath.Dir(output), 0700); err != nil {
+		return nil, nil, err
+	}
+	if err := os.Mkdir(output, 0700); err != nil {
+		return nil, nil, fmt.Errorf("build output must be new: %w", err)
+	}
+	client, closeAgent, err := load(ctx, workspace, r, logs)
+	if err != nil {
+		// Nothing has written to the directory yet, so removing it keeps a
+		// failed agent start from poisoning the output path for the retry.
+		return nil, nil, errors.Join(err, os.Remove(output))
+	}
+	return client, closeAgent, nil
+}
+
+// ImagePlan requests a caller-owned Docker context through the same loaded
+// Builder as archive builds. Execution and verification belong to orchestration.
+func ImagePlan(ctx context.Context, workspace *resources.Workspace, r *resources.Runnable, output, repository string, logs io.Writer) (*builderv1.DockerBuildPlan, error) {
+	client, closeAgent, err := beginBuild(ctx, workspace, r, output, logs)
+	if err != nil {
+		return nil, err
+	}
+	defer closeAgent()
+	response, err := client.Build(ctx, &builderv1.BuildRequest{OutputDirectory: output, BuildContext: &builderv1.BuildContext{
+		Kind: &builderv1.BuildContext_DockerBuildContext{DockerBuildContext: &builderv1.DockerBuildContext{DockerRepository: repository}},
+	}})
+	if err != nil {
+		return nil, fmt.Errorf("agent Build: %w", err)
+	}
+	plan := response.GetResult().GetDockerBuildPlan()
+	if response.GetState().GetState() != builderv1.BuildStatus_SUCCESS || plan == nil {
+		return nil, fmt.Errorf("agent did not provide a Runnable image plan: %s", response.GetState().GetMessage())
+	}
+	return plan, nil
 }
