@@ -53,7 +53,11 @@ the Runnable Builder lifecycle. It does not install or invoke work.`,
 		if runnableJSON {
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]string{"name": r.Name, "module": module.Name, "directory": r.Dir(), "agent": r.Agent.Identifier()})
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Created Runnable %s/%s at %s\nEdit its contract and handler, then run: codefly build runnable %s/%s\n", module.Name, r.Name, r.Dir(), module.Name, r.Name)
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), `Created Runnable %[1]s/%[2]s at %[3]s
+Edit its contract and handler, then choose a build supported by the agent.
+  Local image  codefly build runnable %[1]s/%[2]s --image-repository=local
+  Archive      codefly build runnable %[1]s/%[2]s
+`, module.Name, r.Name, r.Dir())
 		return err
 	},
 }
