@@ -74,10 +74,10 @@ type installerWorkspace struct {
 	env       *environments.Environment
 }
 
-func writeInstallerWorkspace(t *testing.T, installs bool, bindings string) installerWorkspace {
+func writeInstallerWorkspace(t *testing.T, installs bool, bindings string, additionalGroups ...string) installerWorkspace {
 	t.Helper()
 	root := t.TempDir()
-	groups := []string{"assistant"}
+	groups := append([]string{"assistant"}, additionalGroups...)
 	if installs {
 		groups = append(groups, "runnable-bindings")
 	}
@@ -159,6 +159,20 @@ func TestAModuleInstallingNoPreparedBindingAsksForNone(t *testing.T) {
 	authority, err := w.authority(t)
 	require.NoError(t, err)
 	require.Equal(t, contractBindings(), authority.Bindings)
+}
+
+// A review declaration never expands a module's requests or its grants,
+// even if the composition offers it the prepared tool.
+func TestToolReviewDoesNotInstallOrGrantBindings(t *testing.T) {
+	w := writeInstallerWorkspace(t, false, preparedKey+"="+preparedValue(t)+"\n", corerunnable.ToolReviewGroup)
+	authority, err := w.authority(t)
+	require.NoError(t, err)
+	require.Equal(t, contractBindings(), authority.Bindings)
+	const original = `{"resources":["shop.items"]}`
+	principals := map[string]json.RawMessage{"shop": json.RawMessage(original)}
+	grants, err := WithPreparedBindingGrants(t.Context(), w.workspace, w.env, principals)
+	require.NoError(t, err)
+	require.JSONEq(t, original, string(grants["shop"]))
 }
 
 // TestAModuleAskingForNothingGainsNoPreparedBinding: a module that publishes

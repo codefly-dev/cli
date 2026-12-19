@@ -146,6 +146,15 @@ tools:
   Unknown or ambiguous operations, duplicate selections, invalid metadata
   and duplicate tool names fail generation before it replaces the tree.
 
+A service displaying installation offers can declare `runnable-review` under
+`workspace-configuration-dependencies`. The CLI derives this group from the
+prepared bindings at run and render time. Published Connect tools carry
+their name, effect, operation, endpoint label and required scopes. Other
+bindings carry only a marker so the reviewer can distinguish an empty tool
+list from a missing composition. The group provides no call address,
+contract, credentials, endpoint reach or execution grants. Do not author
+it in an environment file or add `runnable-bindings` to a reviewer.
+
 **Migration.** Review the current offers in `runnable-tools.env`, publish the
 corresponding operations in each owner, and run `codefly generate runnables`
 there. The generated index records `published_tool` only on selected rows.

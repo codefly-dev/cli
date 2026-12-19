@@ -238,12 +238,20 @@ func (world *World) workspaceConfigurationsFor(
 	// The service's declared egress, generated from the environment on every
 	// path — run and render alike — so the service reads the same hosts the
 	// cell file allows it, never a copy of its own.
-	egress, err := world.egressGroup(world.withoutExcludedGroups(service))
+	consumer := world.withoutExcludedGroups(service)
+	egress, err := world.egressGroup(consumer)
 	if err != nil {
 		return nil, err
 	}
 	if egress != nil {
 		out = append(out, egress)
+	}
+	reviews, err := world.toolReviewsFor(consumer)
+	if err != nil {
+		return nil, err
+	}
+	if len(reviews) > 0 {
+		out = upsertWorkspaceConfigurationValues(out, runnables.ToolReviewGroup, reviews)
 	}
 	// Last, because it reads the OUTCOME: every value that carried a reference
 	// must still be here. Core resolves the root's groups leniently and drops
@@ -262,7 +270,7 @@ func (world *World) workspaceConfigurationsFor(
 		return nil, err
 	}
 
-	return runnables.PreparedConfigurationsFor(world.withoutExcludedGroups(service), out)
+	return runnables.PreparedConfigurationsFor(consumer, out)
 }
 
 // withheldCredentials is what one service does NOT receive of the composition
@@ -1173,6 +1181,23 @@ func (b *Builder) workspaceConfigurations(
 ) ([]*basev1.Configuration, error) {
 	return b.world.workspaceConfigurationsFor(ctx, b.instance.Service,
 		dependencyMappings, resources.NewContainerNetworkAccess())
+}
+
+// toolReviewsFor reads the prepared source without declaring the reviewer
+// as an execution consumer or resolving any new endpoint on its behalf.
+func (world *World) toolReviewsFor(consumer *resources.Service) (map[string]string, error) {
+	if !slices.Contains(consumer.WorkspaceConfigurationDependencies, runnables.ToolReviewGroup) || world.excludedWorkspaceConfigurations[runnables.RunnableBindingsGroup] {
+		return nil, nil
+	}
+	if world.providedWorkspaceConfigurationInfos == nil {
+		return nil, fmt.Errorf("cannot project %s without configuration inputs", runnables.ToolReviewGroup)
+	}
+	if world.ambiguousWorkspaceConfigurations != nil {
+		if cause, ambiguous := world.ambiguousWorkspaceConfigurations()[runnables.RunnableBindingsGroup]; ambiguous {
+			return nil, fmt.Errorf("cannot project %s from ambiguous bindings: %w", runnables.ToolReviewGroup, cause)
+		}
+	}
+	return runnables.ToolReviews(world.providedWorkspaceConfigurationInfos())
 }
 
 // egressGroup is the egress group a service that declares it receives: its
