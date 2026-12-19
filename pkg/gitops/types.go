@@ -481,6 +481,9 @@ type DeclaredModuleManifest struct {
 }
 
 type PublishRequest struct {
+	// SinglePR proposes every active module with its complete CellFile.
+	// Module identifies the host. Membership is derived from the workspace.
+	SinglePR        bool `json:"singlePR,omitempty"`
 	Module          string
 	Environment     string
 	PromotionBranch string
@@ -520,16 +523,25 @@ type PublishRequest struct {
 	AllowCellRemovals []string `json:"allowCellRemovals,omitempty"`
 }
 
+// PromotionMember binds a module's settled tree to its immutable snapshot.
+type PromotionMember struct {
+	Module           string             `json:"module"`
+	RenderDigest     string             `json:"renderDigest"`
+	SnapshotRevision string             `json:"snapshotRevision"`
+	Delivery         *InventoryDelivery `json:"delivery,omitempty"`
+}
+
 type PublishPlan struct {
-	ID              string `json:"id"`
-	Repository      string `json:"repository"`
-	RepositorySlug  string `json:"repositorySlug,omitempty"`
-	Path            string `json:"path"`
-	BaseBranch      string `json:"baseBranch"`
-	BaseRevision    string `json:"baseRevision"`
-	PromotionBranch string `json:"promotionBranch"`
-	BranchRevision  string `json:"branchRevision,omitempty"`
-	ExistingCommit  string `json:"existingCommit,omitempty"`
+	Members         []PromotionMember `json:"members,omitempty"`
+	ID              string            `json:"id"`
+	Repository      string            `json:"repository"`
+	RepositorySlug  string            `json:"repositorySlug,omitempty"`
+	Path            string            `json:"path"`
+	BaseBranch      string            `json:"baseBranch"`
+	BaseRevision    string            `json:"baseRevision"`
+	PromotionBranch string            `json:"promotionBranch"`
+	BranchRevision  string            `json:"branchRevision,omitempty"`
+	ExistingCommit  string            `json:"existingCommit,omitempty"`
 	// ReplacesBranchRevision is the tip of a stale promotion branch this
 	// publish replaces: a branch that does not contain the base branch (its
 	// pull request was squash-merged and the branch kept, or the base moved
@@ -616,19 +628,20 @@ type PublishMutation struct {
 }
 
 type PublishResult struct {
-	PlanID           string          `json:"planId"`
-	Repository       string          `json:"repository"`
-	Path             string          `json:"path"`
-	BaseBranch       string          `json:"baseBranch"`
-	PromotionBranch  string          `json:"promotionBranch"`
-	RenderDigest     string          `json:"renderDigest"`
-	SnapshotRevision string          `json:"snapshotRevision"`
-	Commit           string          `json:"commit"`
-	Tree             string          `json:"tree"`
-	Signed           bool            `json:"signed"`
-	PullRequest      string          `json:"pullRequest"`
-	PullRequestID    int             `json:"pullRequestId,omitempty"`
-	ContractChecks   []ContractCheck `json:"contractChecks,omitempty"`
+	Members          []PromotionMember `json:"members,omitempty"`
+	PlanID           string            `json:"planId"`
+	Repository       string            `json:"repository"`
+	Path             string            `json:"path"`
+	BaseBranch       string            `json:"baseBranch"`
+	PromotionBranch  string            `json:"promotionBranch"`
+	RenderDigest     string            `json:"renderDigest"`
+	SnapshotRevision string            `json:"snapshotRevision"`
+	Commit           string            `json:"commit"`
+	Tree             string            `json:"tree"`
+	Signed           bool              `json:"signed"`
+	PullRequest      string            `json:"pullRequest"`
+	PullRequestID    int               `json:"pullRequestId,omitempty"`
+	ContractChecks   []ContractCheck   `json:"contractChecks,omitempty"`
 	// Delivery is what this publish settled and signed: every module manifest
 	// at its settled generation, and the identity that signed them.
 	Delivery *InventoryDelivery `json:"delivery,omitempty"`

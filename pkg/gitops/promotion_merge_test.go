@@ -31,7 +31,8 @@ type fakeDeliveryRepository struct {
 	// last entry repeats once the reads pass the list.
 	runs map[string][][2]string
 	// statuses answers each commit status in order, repeating the final state.
-	statuses map[string][]string
+	statuses   map[string][]string
+	stallCheck bool
 	// merged is set by the merge, with the method used.
 	merged      bool
 	method      string
@@ -88,6 +89,10 @@ func (f *fakeDeliveryRepository) serve(t *testing.T) {
 			}
 			fmt.Fprintf(w, `{"state":"pending","statuses":[%s]}`, strings.Join(statuses, ","))
 		case r.Method == http.MethodGet && path == "/repos/owner/delivery/commits/"+mergeHead+"/check-runs":
+			if f.stallCheck {
+				<-r.Context().Done()
+				return
+			}
 			name := r.URL.Query().Get("check_name")
 			states := f.runs[name]
 			if len(states) == 0 {
@@ -210,9 +215,21 @@ func TestARequiredCheckThatNeverReportsTimesOut(t *testing.T) {
 	var said []string
 	_, err := MergePromotion(context.Background(), &PublishResult{
 		Repository: "https://github.com/owner/delivery.git", BaseBranch: "aurora-delivery", Commit: mergeHead, PullRequestID: 9,
-	}, MergeOptions{Interval: time.Millisecond, Timeout: 30 * time.Millisecond, Progress: func(state string) { said = append(said, state) }})
+	}, MergeOptions{Interval: 25 * time.Millisecond, Timeout: time.Second, Progress: func(state string) { said = append(said, state) }})
+	require.Contains(t, strings.Join(said, "\n"), "waiting on required check(s) secret-scan")
 	require.ErrorContains(t, err, "waiting on required check(s) secret-scan")
 	require.ErrorContains(t, err, "was not merged")
+	require.False(t, repository.merged)
+}
+
+func TestRequiredCheckTimeoutInsideFirstRead(t *testing.T) {
+	repository := &fakeDeliveryRepository{protection: []string{"build"}, stallCheck: true}
+	repository.serve(t)
+	_, err := MergePromotion(context.Background(), &PublishResult{
+		Repository: "https://github.com/owner/delivery.git", BaseBranch: "aurora-delivery", Commit: mergeHead, PullRequestID: 9,
+	}, MergeOptions{Timeout: time.Second})
+	require.ErrorContains(t, err, "waiting on required check(s) build")
+	require.ErrorContains(t, err, "read check build")
 	require.False(t, repository.merged)
 }
 

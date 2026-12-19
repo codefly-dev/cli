@@ -199,12 +199,18 @@ var gitOpsPublishCmd = &cobra.Command{
 	RunE: func(_ *cobra.Command, args []string) error {
 		ctx, done := common.NewContext()
 		defer done()
+		if gitOpsSinglePR && !gitOpsPublishAll {
+			return fmt.Errorf("--single-pr requires --all")
+		}
 		if gitOpsPublishAll && gitOpsRefreshTelemetry {
 			return fmt.Errorf("refresh telemetry one reviewed module at a time")
 		}
 		if gitOpsPublishAll {
 			if len(args) > 0 {
 				return fmt.Errorf("--all publishes every composed module; name no module with it")
+			}
+			if gitOpsSinglePR {
+				return publishComposition(ctx)
 			}
 			for flag, value := range map[string]string{"promotion-branch": gitOpsBranch, "message": gitOpsMessage, "title": gitOpsTitle, "body": gitOpsBody} {
 				if value != "" {
@@ -221,35 +227,47 @@ var gitOpsPublishCmd = &cobra.Command{
 			return err
 		}
 		request := publishRequest(module.Name)
-		plane, err := control.NewAt(workspace.Dir())
-		if err != nil {
-			return err
-		}
-		defer plane.Close()
-		result, err := control.PublishGitOps(ctx, plane, &request, func(plan *gitops.PublishPlan) error {
-			printPublishPlan(plan)
-			if !gitOpsYes && !models.Confirm(ctx, "Publish this signed promotion and open or update its pull request?", false) {
-				return fmt.Errorf("publication not confirmed")
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		cli.Info("Service snapshot %s", result.SnapshotRevision)
-		if result.Signed {
-			cli.Info("Signed commit %s", result.Commit)
-		} else {
-			cli.Info("Commit %s (unsigned: this git has no signing identity; the delivered documents carry the release signature)", result.Commit)
-		}
-		cli.Info("Tree %s", result.Tree)
-		printDelivery(result.Delivery)
-		cli.Info("Pull request %s", result.PullRequest)
-		if result.Promoted {
-			cli.Info("Promoted locally: %s now points at %s (the developer's signed publish is the approval on a local cluster)", result.BaseBranch, result.Commit)
+		return publishForReview(ctx, workspace, &request)
+	},
+}
+
+func publishForReview(ctx context.Context, workspace *resources.Workspace, request *gitops.PublishRequest) error {
+	plane, err := control.NewAt(workspace.Dir())
+	if err != nil {
+		return err
+	}
+	defer plane.Close()
+	result, err := control.PublishGitOps(ctx, plane, request, func(plan *gitops.PublishPlan) error {
+		printPublishPlan(plan)
+		if !gitOpsYes && !models.Confirm(ctx, "Publish this signed promotion and open or update its pull request?", false) {
+			return fmt.Errorf("publication not confirmed")
 		}
 		return nil
-	},
+	})
+	if err != nil {
+		return err
+	}
+	if len(result.Members) == 0 {
+		cli.Info("Service snapshot %s", result.SnapshotRevision)
+	}
+	for _, member := range result.Members {
+		cli.Info("Module %s snapshot %s", member.Module, member.SnapshotRevision)
+		printDelivery(member.Delivery)
+	}
+	if result.Signed {
+		cli.Info("Signed commit %s", result.Commit)
+	} else {
+		cli.Info("Commit %s (unsigned: this git has no signing identity; the delivered documents carry the release signature)", result.Commit)
+	}
+	cli.Info("Tree %s", result.Tree)
+	if len(result.Members) == 0 {
+		printDelivery(result.Delivery)
+	}
+	cli.Info("Pull request %s", result.PullRequest)
+	if result.Promoted {
+		cli.Info("Promoted locally: %s now points at %s (the developer's signed publish is the approval on a local cluster)", result.BaseBranch, result.Commit)
+	}
+	return nil
 }
 
 // printDelivery reports the delivery documents a publish settled and signed,
@@ -630,7 +648,12 @@ func printPublishPlan(plan *gitops.PublishPlan) {
 		cli.Warning("Promotion branch %s at %s does not contain %s (its pull request was squash-merged, or the base moved past it); this publish starts again from %s and replaces the branch, leased on %s", plan.PromotionBranch, plan.ReplacesBranchRevision, plan.BaseBranch, plan.BaseBranch, plan.ReplacesBranchRevision)
 	}
 	cli.Info("Render digest %s", plan.RenderDigest)
-	cli.Info("Service snapshot %s", plan.SnapshotRevision)
+	if len(plan.Members) == 0 {
+		cli.Info("Service snapshot %s", plan.SnapshotRevision)
+	}
+	for _, member := range plan.Members {
+		cli.Info("Module %s snapshot %s digest %s", member.Module, member.SnapshotRevision, member.RenderDigest)
+	}
 	if len(plan.Changed) > 0 {
 		cli.Info("Changed files:")
 	}
@@ -707,6 +730,8 @@ func init() {
 		"Render every module the workspace composes, the host first, and derive the environment's cell file once at the end")
 	gitOpsPublishCmd.Flags().BoolVar(&gitOpsPublishAll, "all", false,
 		"Deploy the whole composition: render it if any module has no publishable render, publish every changed module (each after the modules it depends on, the hop and the host last), and merge each promotion once its base branch's required checks pass")
+	gitOpsPublishCmd.Flags().BoolVar(&gitOpsSinglePR, "single-pr", false,
+		"With --all, propose the complete existing render and its CellFile in one hosted pull request without merging")
 	gitOpsPublishCmd.Flags().DurationVar(&gitOpsMergeTimeout, "merge-timeout", 30*time.Minute,
 		"With --all, how long to wait for one promotion's required checks (or merge queue) before stopping")
 	gitOpsRenderCmd.Flags().BoolVar(&gitOpsValidateCluster, "validate-cluster", false,

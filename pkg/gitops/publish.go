@@ -83,6 +83,13 @@ func Publish(ctx context.Context, workspace *resources.Workspace, mutation *Publ
 		inspected.cleanup()
 		return PublishResult{}, fmt.Errorf("publish plan is stale: prepared %s, current %s", mutation.PlanID, current)
 	}
+	if mutation.Request.SinglePR {
+		defer inspected.cleanup()
+		if !inspected.plan.Delivers() {
+			return PublishResult{}, ErrNoChanges
+		}
+		return commitAndPublish(ctx, workspace, inspected, &mutation.Request)
+	}
 	inspected.cleanup()
 	prepared, err := preparePublish(ctx, workspace, &mutation.Request, "", true, inspected.plan.LocalRepository)
 	if err != nil {
@@ -157,6 +164,20 @@ func preparePublish(
 	if err := validatePublishRequest(workspace, request); err != nil {
 		return nil, err
 	}
+	if request.SinglePR {
+		return prepareSinglePR(ctx, workspace, request, restoreRevision)
+	}
+	return prepareModulePublish(ctx, workspace, request, restoreRevision, publishSnapshot, expected)
+}
+
+func prepareModulePublish(
+	ctx context.Context,
+	workspace *resources.Workspace,
+	request *PublishRequest,
+	restoreRevision string,
+	publishSnapshot bool,
+	expected []*LocalRepositoryIdentity,
+) (*preparedRepository, error) {
 	if err := rejectUnboundPublication(ctx, workspace, request.Module); err != nil {
 		return nil, err
 	}
@@ -183,7 +204,6 @@ func preparePublish(
 	if err != nil {
 		return nil, err
 	}
-	publication.workspace, publication.env = workspace, env
 	if err = publication.addressHost(ctx, workspace, env); err != nil {
 		return nil, err
 	}
@@ -458,6 +478,7 @@ func (p *deliveryPublication) selfPromotes(env *environments.Environment) bool {
 // API its Jobs post to, and the host and the domain its
 // documents must declare.
 func (p *deliveryPublication) addressHost(ctx context.Context, workspace *resources.Workspace, env *environments.Environment) error {
+	p.workspace, p.env = workspace, env
 	// Hosted delivery is what needs the release identity; a publication with
 	// no host delivers nothing signed and needs none. (An environment that
 	// dropped its host while documents are rendered for it is refused later,
@@ -1612,6 +1633,10 @@ func publishServiceSnapshot(ctx context.Context, repo, module, environment, revi
 	if _, err := gitCommand(ctx, repo, "push", "--porcelain", "--", "origin", refspec); err != nil {
 		return fmt.Errorf("publish immutable service snapshot without force: %w", err)
 	}
+	return verifyServiceSnapshotRef(ctx, repo, snapshotBranch, revision)
+}
+
+func verifyServiceSnapshotRef(ctx context.Context, repo, snapshotBranch, revision string) error {
 	remote, err := gitCommand(ctx, repo, "ls-remote", "--exit-code", "--refs", "origin", "refs/heads/"+snapshotBranch)
 	if err != nil {
 		return fmt.Errorf("verify immutable service snapshot: %w", err)
@@ -2113,6 +2138,11 @@ func commitAndPublish(ctx context.Context, workspace *resources.Workspace, prepa
 	if signing && !signed {
 		return PublishResult{}, fmt.Errorf("promotion commit %s is not signed although git has a signing identity", commit)
 	}
+	if len(prepared.plan.Members) > 0 {
+		if err = advertiseSnapshots(ctx, prepared); err != nil {
+			return PublishResult{}, err
+		}
+	}
 	// A local promotion also pushes an unchanged branch: one the base had
 	// moved past restarts from the base, and the remote branch must follow
 	// it (a fast-forward) before it is verified below.
@@ -2154,7 +2184,7 @@ func commitAndPublish(ctx context.Context, workspace *resources.Workspace, prepa
 		}
 	}
 	result := PublishResult{
-		PlanID: prepared.plan.ID, Repository: prepared.plan.Repository, Path: prepared.plan.Path,
+		Members: prepared.plan.Members, PlanID: prepared.plan.ID, Repository: prepared.plan.Repository, Path: prepared.plan.Path,
 		BaseBranch: prepared.plan.BaseBranch, PromotionBranch: prepared.plan.PromotionBranch,
 		RenderDigest: prepared.plan.RenderDigest, SnapshotRevision: prepared.plan.SnapshotRevision,
 		Commit: commit, Tree: tree, Signed: signed,

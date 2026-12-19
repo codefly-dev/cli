@@ -1393,7 +1393,28 @@ reach this: it explains what the file withdraws, not what the tree runs. A
 rollback moves no cell file and is not held here (its plan says what to do
 when the base's file does not name the restored build).
 
-To deploy a whole composition to an environment, one command:
+To review a complete hosted render in one pull request, run both commands in the same checkout.
+
+```bash
+codefly deploy gitops render --all --env production
+codefly deploy gitops publish --all --single-pr --env production --promotion-branch review/production
+```
+
+The second command requires a current render for every active module and a
+matching CellFile. It checks dependencies against the proposed modules,
+signs each delivery document, and requests an atomic push of the snapshots.
+It verifies every remote snapshot before pushing the review branch. If a
+server accepts only some snapshots, those revisions can remain advertised
+without moving the review branch. Once the server permits all snapshots,
+rerun the publish command and review its fresh plan. Leave the accepted
+snapshot refs in place so the retry preserves their history.
+The delivery branch stays unchanged until review and merge.
+Check the exact promotion head against your rendered CellFile
+before merging. Use the existing withdrawal procedure separately for
+removals. Local self-promotion and unresolved contracts are unavailable
+in this mode.
+
+The existing sequential deployment command remains available.
 
 ```bash
 codefly deploy gitops publish --all --env production

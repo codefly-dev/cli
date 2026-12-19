@@ -105,6 +105,11 @@ func MergePromotion(ctx context.Context, result *PublishResult, options MergeOpt
 	for _, check := range requires.checks {
 		merged.Required = append(merged.Required, check.context)
 	}
+	// A deadline can expire during the first read. Until a complete
+	// verdict narrows the list, every required check is still outstanding.
+	if len(merged.Required) != 0 {
+		checks.waiting = "waiting on required check(s) " + strings.Join(merged.Required, ", ")
+	}
 	if merged.Method, err = mergeMethod(ctx, client, owner, repo, requires); err != nil {
 		return merged, err
 	}

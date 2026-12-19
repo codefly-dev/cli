@@ -2379,6 +2379,7 @@ Flags:
       --promotion-branch string                   Promotion branch (deterministic default when empty)
       --refresh-telemetry[=true|false]            Reproject existing exporter settings on the delivered module revision and sign the resulting snapshot
       --resign[=true|false]                       Sign again a delivered document whose carrier the release policy no longer admits (a rotated signing identity); deliberate, never implied
+      --single-pr[=true|false]                    With --all, propose the complete existing render and its CellFile in one hosted pull request without merging
       --skip-workspace-readiness[=true|false]     Proceed even when codefly doctor workspace --env <env> --module <module> says the workspace is not ready (for an operator mid-repair; the skip is announced in the output)
       --title string                              Promotion pull request title
   -y, --yes[=true|false]                          Publish the inspected plan without an interactive confirmation
