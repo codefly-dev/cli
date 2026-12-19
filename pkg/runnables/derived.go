@@ -57,6 +57,8 @@ type IndexEntry struct {
 	InputMessage  string `json:"input_message"`
 	OutputMessage string `json:"output_message"`
 	Path          string `json:"path"`
+	// PublishedTool names the owner-approved tool. Legacy indexes publish none.
+	PublishedTool string `json:"published_tool,omitempty"`
 }
 
 // Source spells where an operation was derived from, as list and show report
@@ -326,13 +328,14 @@ func readDerivedFile(root *os.Root, entry *IndexEntry, name string, decode func(
 // facility the same way.
 func (d *Derived) Identity() Identity {
 	return Identity{
-		Module:    d.Package.GetIdentity().GetModule(),
-		Name:      d.Package.GetIdentity().GetName(),
-		Version:   d.Package.GetIdentity().GetVersion(),
-		Agent:     d.Agent,
-		Protocol:  d.Package.GetContract().GetProtocol(),
-		Execution: newPackageExecution(d.Package.GetExecution()),
-		Source:    d.Entry.Source(),
+		Module:        d.Package.GetIdentity().GetModule(),
+		Name:          d.Package.GetIdentity().GetName(),
+		Version:       d.Package.GetIdentity().GetVersion(),
+		Agent:         d.Agent,
+		Protocol:      d.Package.GetContract().GetProtocol(),
+		Execution:     newPackageExecution(d.Package.GetExecution()),
+		Source:        d.Entry.Source(),
+		PublishedTool: d.Entry.PublishedTool,
 	}
 }
 

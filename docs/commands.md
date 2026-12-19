@@ -4751,20 +4751,17 @@ is the CI drift gate.
 
 `codefly generate runnables [module]` derives a **SERVICE-facility Runnable
 package** for every unary gRPC method a module's published contracts serve
-behind the authority hop, and every Runnable is a tool. A method that declares
+behind the authority hop. Owners [publish tools separately](runnable.md#publish-agent-tools). A method that declares
 its authority policy (`authority.hop.v1.policy`) needs nothing else: a policy
-requiring only `read` derives a read-only tool that is safe to re-run and
+requiring only `read` and carrying no other actions derives a read-only operation that is safe to re-run and
 carries no receipt (`recovery: RECOVERY_RECOMPUTE`); anything else derives a
 mutation with `RECOVERY_RECEIPT`, attempted once — at-most-once until the SDK's
 receipt guard follows the derivation, an uncertain outcome surfaced as
 unknown. A receipt lookup (another operation's `lookup_method`, or
 `Lookup<Op>` beside `<Op>`) is never derived. The tool's name and description are the method's name and
 leading doc comment. The `codefly.runnable.v1.operation` option overrides
-those defaults, and `codefly.runnable.v1.exclude` keeps a method from every
-agent. Every operation is a tool, and who reaches it is a matter of grants: a
-caller offers a person only the tools whose binding the person's grants cover,
-so a runtime-only or administrative operation derives and never reaches a
-person without the grant. The message descriptors say what the contract is,
+those defaults, and `codefly.runnable.v1.exclude` prevents derivation even for
+workflows. The message descriptors say what the contract is,
 spelled as the Connect wire carries it — JSON member names, 64-bit integers as
 strings (core docs/runnable.md).
 
@@ -4886,8 +4883,8 @@ Core's `OperationSpec.ResolveScopeSlots` resolves each selection once, preservin
 fixed scopes and adding the selected exact scopes. Missing selections name the
 slot and configuration key; wildcards, overlapping kinds, undeclared slots and
 unknown binding keys fail before output is written. An operation with fixed
-scopes and no slots needs no selection. Owner-declared `tool` exposure is
-preserved; absence still means the operation is not exposed as a tool.
+scopes and no slots needs no selection. Only index entries with a
+`published_tool` produce bindings with `tool_published: true`.
 
 An environment that installs an operation for no resource answers its key with
 an explicitly empty list, and that operation is **declined**: no binding is

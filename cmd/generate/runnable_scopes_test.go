@@ -176,12 +176,11 @@ func verifyResolvedBinding(t *testing.T, value string, tool *runnablev1.ToolExpo
 	require.NoError(t, err)
 	require.NoError(t, corerunnable.VerifyPrepared(prepared))
 	require.Empty(t, prepared.Policy.RequiredScopeSlots)
-	// Every runnable is a tool: one whose policy names none is presented
-	// from its operation.
-	exposure, err := corerunnable.ToolFromPrepared(prepared)
-	require.NoError(t, err)
+	// Candidate metadata survives scope resolution without publishing a tool.
+	_, err = corerunnable.ToolFromPrepared(prepared)
+	require.ErrorIs(t, err, corerunnable.ErrNotATool)
 	if tool != nil {
-		require.True(t, proto.Equal(tool, exposure))
+		require.True(t, proto.Equal(tool, prepared.Policy.Tool))
 	}
 	// The host receipt and the caller binding consume the SAME resolution.
 	encoded, err := corerunnable.EncodeResolvedPolicy(&runnablev1.ResolvedPolicy{Operation: prepared.Operation, Policy: prepared.Policy})

@@ -3569,9 +3569,9 @@ owner must still serve it.
 In workspace.codefly.yaml, environments[].runnable-scope-selections maps each
 binding key (MODULE__OPERATION) to Core ScopeSelection messages: slot, invoke,
 and lookup. Every required slot needs exact resource kinds, actions and ids;
-missing selections, wildcards and overlapping kinds are refused. Every
-operation is a tool; its presentation and effect are carried from the derived
-policy. See docs/runnable.md for the selection YAML.
+missing selections, wildcards and overlapping kinds are refused. Only tools
+selected by the owner in contracts.codefly.yaml may be offered to agents.
+Workflow bindings still prepare. See docs/runnable.md for the selection YAML.
 
 An environment that installs an operation for no resource answers its key with
 an explicitly empty list, KEY: []. That operation is declined: its key is absent
@@ -3615,26 +3615,28 @@ Flags:
 
 ## `codefly generate runnables`
 
-Derive SERVICE-facility Runnable packages, and so tools, from a module's served methods and a solution's routes
+Derive SERVICE-facility Runnable packages and publish owner-selected tools
 
 ```
 Derive a Runnable package for every gRPC method a module's published contracts
 serve behind the authority hop, and every REST route a solution's published
-OpenAPI document marks. Every Runnable is a tool.
+OpenAPI document marks. Publish agent tools explicitly in the owner's
+contracts.codefly.yaml under tools. Each entry names a method (or VERB /path),
+optionally service, endpoint, name and description. Omission publishes none.
 
 A method that declares its authority policy (authority.hop.v1.policy) is an
-operation with nothing added: a policy requiring only "read" derives a
-read-only tool that is safe to re-run and carries no receipt; anything else
+operation by default. When all required and optional actions are "read",
+it can be recomputed without a receipt. Any other action
 derives a mutation resolved by its effect receipt through the SDK's generic
 lookup. The codefly.runnable.v1.operation option overrides those defaults, and
-codefly.runnable.v1.exclude keeps a method from every agent. The message
+codefly.runnable.v1.exclude prevents derivation altogether. The message
 descriptors say what the contract is, by their proto3 JSON. Nothing is written
 twice.
 
 A solution publishes its routes as one OpenAPI document (Swagger 2.0 or
 OpenAPI 3), and every route marked x-codefly-operation derives the same way:
 solution-runtime-go marks each read the backend serves, so a GET read becomes a
-read-only tool whose query parameters are its input. Its directory is named by
+read-only operation whose query parameters are its input. Its directory is named by
 the route's operationId. No flag names a route. A document that marks no route
 although its routes declare read-only policies — rendered by the runtime's
 InterfaceDocument rather than Server.InterfaceArtifact, or by a runtime from

@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/codefly-dev/cli/pkg/runnables"
 	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
+	runnablev1 "github.com/codefly-dev/core/generated/go/codefly/runnable/v1"
 	"github.com/codefly-dev/core/resources"
 	corerunnable "github.com/codefly-dev/core/runnable"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -119,4 +121,35 @@ func write(t *testing.T, path string, data []byte) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Prepared returns a published binding with a real contract and optional endpoint reference.
+func Prepared(t *testing.T, name, address string) string {
+	t.Helper()
+	const base = "https://owner.invalid"
+	pkg := Package(t, "demo", "documents", "apply")
+	binding := &runnablev1.PreparedBinding{
+		ToolPublished: true,
+		Operation:     &runnablev1.PreparedOperation{Module: "documents", Service: "runtime-worker", Endpoint: "grpc", Spelling: Method},
+		Call:          &runnablev1.PreparedCall{Address: base, Route: &runnablev1.PreparedCall_Connect{Connect: &runnablev1.ConnectProcedure{Procedure: Method}}},
+		Contract:      pkg.GetContract(),
+		Policy: &runnablev1.Operation{
+			AttemptTimeout: durationpb.New(time.Second),
+			TotalTimeout:   durationpb.New(time.Minute),
+			MaxAttempts:    1,
+			Backoff:        durationpb.New(time.Second),
+			Completion:     basev1.RunnableExecution_COMPLETION_CALL,
+			Audience:       "documents.ingestion",
+			InvokeScopes:   []*basev1.WorkScopeV1{{ResourceKind: "documents", Actions: []string{"write"}, ResourceIds: []string{"doc-1"}}},
+			Tool:           &runnablev1.ToolExposure{Name: name, Description: "Apply text.", Effect: runnablev1.ToolExposure_EFFECT_MUTATION},
+		},
+	}
+	raw, err := corerunnable.EncodePrepared(binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if address == "" {
+		return string(raw)
+	}
+	return strings.Replace(string(raw), base, address, 1)
 }

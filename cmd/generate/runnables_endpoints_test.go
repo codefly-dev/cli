@@ -67,6 +67,8 @@ func TestGenerateRunnablesRefusesInvalidEndpointSurface(t *testing.T) {
 			resetRunnablesFlags(t)
 			require.NoError(t, RunnablesCmd.RunE(RunnablesCmd, []string{"documents"}))
 			before := snapshotTree(t, moduleDir)
+			writeFixtureFile(t, filepath.Join(moduleDir, contractSurfacesConfigFile),
+				[]byte("schema: "+contractSurfacesConfigSchema+"\ntools:\n  - method: "+applyTextMethod+"\n"))
 			catalog, err := composition.LoadAPIContractCatalog(moduleDir)
 			require.NoError(t, err)
 			catalog.Endpoints[0].Services[0].Procedures = tc.procedures
