@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	runnablespkg "github.com/codefly-dev/cli/pkg/runnables"
+	"github.com/codefly-dev/cli/pkg/runnables/runnablestest"
 	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	"github.com/codefly-dev/core/resources"
 	coreservices "github.com/codefly-dev/core/services"
@@ -31,7 +32,7 @@ func TestRunnableBindingsReachOnlyTheServicesThatDeclareThem(t *testing.T) {
 		"modules/payments/services/api/service.codefly.yaml": "kind: service\nname: api\nversion: 0.0.0\nmodule: payments\n" + agent,
 		"configurations/local/platform.env":                  "REGION=local\n",
 		"configurations/local/runnable-tools.env":            `PAYMENTS=["PAYMENTS__WORKER_CONNECT_SETTLE","PAYMENTS__WORKER_CONNECT_REFUND"]` + "\n",
-		"configurations/local/runnable-bindings.env":         "PAYMENTS__WORKER_CONNECT_SETTLE={}\nPAYMENTS__WORKER_CONNECT_REFUND={}\n",
+		"configurations/local/runnable-bindings.env":         "PAYMENTS__WORKER_CONNECT_SETTLE=" + runnablestest.Prepared(t, "settle", "") + "\nPAYMENTS__WORKER_CONNECT_REFUND=" + runnablestest.Prepared(t, "refund", "") + "\n",
 	})
 	world, _ := referenceValidityWorld(t, workspace, func(world *World) { world.Mode = RunMode })
 	ctx := context.Background()

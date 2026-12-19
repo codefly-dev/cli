@@ -154,8 +154,7 @@ func publishSolutionContract(t *testing.T, moduleDir string, document []byte) {
 	writeFixtureFile(t, filepath.Join(moduleDir, filepath.FromSlash(composition.APIContractCatalogFileName)), catalogBytes)
 }
 
-// TestGenerateRunnablesDerivesASolutionsReads is the solution half of "every
-// Runnable is a tool": the same command, given a solution, writes the same
+// TestGenerateRunnablesDerivesASolutionsReads checks that a solution writes the same
 // tree from its OpenAPI document — one directory per marked route, named by
 // its operationId — and a solution's two reads become read-only Runnables
 // while its writes, which its runtime does not mark, become nothing.
@@ -232,7 +231,8 @@ func TestGenerateRunnablesRefusesAMarkedRouteCoreRefuses(t *testing.T) {
 // resolved address — under the policy core derived for it.
 func TestGenerateRunnableBindingsPreparesASolutionsReads(t *testing.T) {
 	ctx := context.Background()
-	root, _ := saveSolutionFixture(t, ctx, releasesDocument(t, nil))
+	root, moduleDir := saveSolutionFixture(t, ctx, releasesDocument(t, nil))
+	publishSolutionTools(t, moduleDir)
 	t.Chdir(root)
 	resetRunnablesFlags(t)
 	resetRunnableBindingsFlags(t)
@@ -334,6 +334,7 @@ func TestTheCommittedArtifactBecomesTools(t *testing.T) {
 	ctx := context.Background()
 	artifact := committedArtifact(t)
 	root, moduleDir := saveCommittedSolution(t, ctx, artifact)
+	publishSolutionTools(t, moduleDir)
 
 	published := mustRead(t, filepath.Join(moduleDir, "contracts", "api", "backend", "http", "openapi.json"))
 	require.Equal(t, artifact, published, "generate contracts publishes the artifact byte for byte")
@@ -395,4 +396,9 @@ func TestAnArtifactThatMarksNothingNamesItsReads(t *testing.T) {
 	}
 	require.Contains(t, out, "Server.InterfaceArtifact")
 	require.NotContains(t, out, "POST /v1/releases/record:", "a write is not a read the trap lost")
+}
+
+func publishSolutionTools(t *testing.T, dir string) {
+	t.Helper()
+	writeFixtureFile(t, filepath.Join(dir, contractSurfacesConfigFile), []byte("schema: "+contractSurfacesConfigSchema+"\ntools:\n  - method: GET /v1/releases/history\n  - method: GET /v1/releases/recorded\n"))
 }

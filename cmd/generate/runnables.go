@@ -40,24 +40,26 @@ var (
 // published contracts mark as an operation.
 var RunnablesCmd = &cobra.Command{
 	Use:   "runnables [module]",
-	Short: "Derive SERVICE-facility Runnable packages, and so tools, from a module's served methods and a solution's routes",
+	Short: "Derive SERVICE-facility Runnable packages and publish owner-selected tools",
 	Long: `Derive a Runnable package for every gRPC method a module's published contracts
 serve behind the authority hop, and every REST route a solution's published
-OpenAPI document marks. Every Runnable is a tool.
+OpenAPI document marks. Publish agent tools explicitly in the owner's
+contracts.codefly.yaml under tools. Each entry names a method (or VERB /path),
+optionally service, endpoint, name and description. Omission publishes none.
 
 A method that declares its authority policy (authority.hop.v1.policy) is an
-operation with nothing added: a policy requiring only "read" derives a
-read-only tool that is safe to re-run and carries no receipt; anything else
+operation by default. When all required and optional actions are "read",
+it can be recomputed without a receipt. Any other action
 derives a mutation resolved by its effect receipt through the SDK's generic
 lookup. The codefly.runnable.v1.operation option overrides those defaults, and
-codefly.runnable.v1.exclude keeps a method from every agent. The message
+codefly.runnable.v1.exclude prevents derivation altogether. The message
 descriptors say what the contract is, by their proto3 JSON. Nothing is written
 twice.
 
 A solution publishes its routes as one OpenAPI document (Swagger 2.0 or
 OpenAPI 3), and every route marked x-codefly-operation derives the same way:
 solution-runtime-go marks each read the backend serves, so a GET read becomes a
-read-only tool whose query parameters are its input. Its directory is named by
+read-only operation whose query parameters are its input. Its directory is named by
 the route's operationId. No flag names a route. A document that marks no route
 although its routes declare read-only policies — rendered by the runtime's
 InterfaceDocument rather than Server.InterfaceArtifact, or by a runtime from
@@ -145,7 +147,7 @@ Examples:
 			return fmt.Errorf("cannot write the derived runnables to %s: %w", output, err)
 		}
 		derived.report()
-		cli.Header(1, "Derived %d runnable operation(s)", len(derived.index.Operations))
+		cli.Header(1, "Derived %d runnable operation(s), published %d tool(s)", len(derived.index.Operations), len(derived.published))
 		return nil
 	},
 }
@@ -177,7 +179,18 @@ type derivation struct {
 	notices []string
 	// origins says, per operation name, whether the owner declared it and
 	// what its tool's effect is.
-	origins map[string]derivedOperation
+	origins   map[string]derivedOperation
+	tools     []toolSelection
+	matches   []toolMatch
+	published map[string]string
+}
+
+// A notice on one listener only prevents publication if no listener matched.
+// A hard refusal is already reported, even if another listener matched.
+type toolMatch struct {
+	source  string
+	notices []string
+	refused bool
 }
 
 // refusal reports every method that could not be derived. They are collected
@@ -202,8 +215,7 @@ type derivedOperation struct {
 
 // report says what the run made of the module, so an owner learns which of
 // its methods became tools without reading the tree: each operation with its
-// origin and effect, the methods left plain calls and why, and — when any
-// operation was derived by default — how to keep a method from every agent.
+// origin, effect and selected tool name, and the methods left as plain calls.
 //
 // One method published on several endpoints (gRPC and Connect) is several
 // operations but one method, so the summary counts and names methods, each
@@ -224,7 +236,11 @@ func (d *derivation) report() {
 				mutations = appendOnce(mutations, entry.Method)
 			}
 		}
-		cli.Info("runnables: %s  %s  %s  %s  %s", entry.Name, entry.Method, origin, strings.TrimPrefix(operation.effect, "EFFECT_"), entry.Digest)
+		exposure := "workflow only"
+		if entry.PublishedTool != "" {
+			exposure = "tool " + entry.PublishedTool
+		}
+		cli.Info("runnables: %s  %s  %s  %s  %s  %s", entry.Name, entry.Method, origin, strings.TrimPrefix(operation.effect, "EFFECT_"), exposure, entry.Digest)
 	}
 	var notices []string
 	for _, notice := range d.notices {
@@ -238,8 +254,6 @@ func (d *derivation) report() {
 	}
 	cli.Info("runnables: %d method(s) derived by default from their authority policy, %d of them mutations: %s",
 		len(defaults), len(mutations), strings.Join(mutations, ", "))
-	cli.Info("runnables: every operation is a tool, offered only to callers whose grants cover its binding; " +
-		"a method no agent may ever call declares `option (codefly.runnable.v1.exclude) = true;`")
 }
 
 // deriveRunnables walks every protobuf contract the module published and
@@ -262,7 +276,14 @@ func deriveRunnablesIn(ctx context.Context, workspaceName, workspaceDir string, 
 		return nil, err
 	}
 
+	config, err := loadContractConfig(module)
+	if err != nil {
+		return nil, err
+	}
 	derived := &derivation{
+		tools:        config.Tools,
+		matches:      make([]toolMatch, len(config.Tools)),
+		published:    map[string]string{},
 		release:      release,
 		workspaceDir: workspaceDir,
 		index: &runnablespkg.Index{
@@ -319,6 +340,17 @@ func deriveRunnablesIn(ctx context.Context, workspaceName, workspaceDir string, 
 		}
 	}
 
+	for i, selection := range derived.tools {
+		match := derived.matches[i]
+		if match.source != "" || match.refused {
+			continue
+		}
+		if len(match.notices) > 0 {
+			derived.refusals = append(derived.refusals, match.notices...)
+			continue
+		}
+		derived.refusals = append(derived.refusals, fmt.Sprintf("%s tools[%d]: %q does not match a derived operation on the selected service and endpoint", contractSurfacesConfigFile, i, selection.Method))
+	}
 	indexBytes, err := marshalIndented(derived.index)
 	if err != nil {
 		return nil, err
@@ -398,11 +430,10 @@ func deriveMethod(module *resources.Module, endpoint *composition.APIContractEnd
 		return err
 	}
 	pkg, spec, err := corerunnable.PackageFromMethod(files, location, owner, fullMethod)
-	if !derived.admitted(fullMethod, err) {
-		return nil
+	if err == nil && spec.LookupMethod != "" && !slices.Contains(served, spec.LookupMethod) {
+		err = fmt.Errorf("endpoint %s/%s does not serve lookup method %s", endpoint.Service, endpoint.Endpoint, spec.LookupMethod)
 	}
-	if spec.LookupMethod != "" && !slices.Contains(served, spec.LookupMethod) {
-		derived.refusals = append(derived.refusals, fmt.Sprintf("%s: endpoint %s/%s does not serve lookup method %s", fullMethod, endpoint.Service, endpoint.Endpoint, spec.LookupMethod))
+	if !derived.admitted(endpoint, fullMethod, err) {
 		return nil
 	}
 	return derived.record(endpoint, name, pkg, spec, derivedOperation{explicit: spec.Declared, effect: spec.Tool.GetEffect().String()})
@@ -458,7 +489,7 @@ func deriveOpenAPIEndpoint(module *resources.Module, endpoint *composition.APICo
 // although its routes declare policies requiring only read: the signature of
 // an artifact rendered by solution-runtime-go's InterfaceDocument rather than
 // Server.InterfaceArtifact, or by a runtime from before the marker existed.
-// Either way every read is silently no tool, so each is named. A document that
+// Either way every read is silently skipped, so each is named. A document that
 // marks some routes and not others is the owner's choice (Operation.Exclude)
 // and says nothing.
 func unmarkedReads(document []byte, endpoint *composition.APIContractEndpoint) []string {
@@ -469,6 +500,7 @@ func unmarkedReads(document []byte, endpoint *composition.APIContractEndpoint) [
 		Paths map[string]map[string]struct {
 			Policy *struct {
 				Requires []requirement `json:"requires"`
+				Carries  []requirement `json:"carries"`
 			} `json:"x-codefly-authority-policy"`
 		} `json:"paths"`
 	}
@@ -479,7 +511,7 @@ func unmarkedReads(document []byte, endpoint *composition.APIContractEndpoint) [
 	for path, methods := range parsed.Paths {
 		for method, operation := range methods {
 			if operation.Policy == nil || len(operation.Policy.Requires) == 0 ||
-				slices.ContainsFunc(operation.Policy.Requires, func(r requirement) bool {
+				slices.ContainsFunc(slices.Concat(operation.Policy.Requires, operation.Policy.Carries), func(r requirement) bool {
 					return len(r.Actions) != 1 || r.Actions[0] != corerunnable.ReadOnlyScopeAction
 				}) {
 				continue
@@ -507,7 +539,7 @@ func deriveRoute(module *resources.Module, endpoint *composition.APIContractEndp
 		return err
 	}
 	pkg, spec, err := corerunnable.PackageFromOpenAPIOperation(document, location, owner, method, path)
-	if !derived.admitted(spelling, err) {
+	if !derived.admitted(endpoint, spelling, err) {
 		return nil
 	}
 	return derived.record(endpoint, name, pkg, spec, derivedOperation{marker: true, effect: spec.Tool.GetEffect().String()})
@@ -535,14 +567,30 @@ func (d *derivation) location(module *resources.Module, endpoint *composition.AP
 // admitted sorts one derivation's answer: no operation is an answer, an
 // operation the default derivation cannot make is a notice, anything else core
 // refuses is a refusal, and only a derived operation is admitted.
-func (d *derivation) admitted(subject string, err error) bool {
-	switch {
-	case err == nil:
+func (d *derivation) admitted(endpoint *composition.APIContractEndpoint, subject string, err error) bool {
+	if err == nil {
 		return true
-	case errors.Is(err, corerunnable.ErrNotAnOperation):
-	case errors.Is(err, corerunnable.ErrNotDerivable):
+	}
+	notice := errors.Is(err, corerunnable.ErrNotDerivable)
+	if notice {
 		d.notices = append(d.notices, fmt.Sprintf("%s: %v", subject, err))
-	default:
+	}
+	optional := notice || errors.Is(err, corerunnable.ErrNotAnOperation)
+	selected := false
+	for i := range d.tools {
+		if !d.tools[i].matches(endpoint, subject) {
+			continue
+		}
+		selected = true
+		reason := fmt.Sprintf("%s tools[%d]: %s: %v", contractSurfacesConfigFile, i, subject, err)
+		if optional {
+			d.matches[i].notices = appendOnce(d.matches[i].notices, reason)
+		} else {
+			d.matches[i].refused = true
+			d.refusals = append(d.refusals, reason)
+		}
+	}
+	if !optional && !selected {
 		d.refusals = append(d.refusals, fmt.Sprintf("%s: %v", subject, err))
 	}
 	return false
@@ -553,6 +601,46 @@ func (d *derivation) audience() string {
 		return ""
 	}
 	return d.publication.Principal
+}
+
+func (s *toolSelection) matches(endpoint *composition.APIContractEndpoint, method string) bool {
+	return s.Method == method && (s.Service == "" || s.Service == endpoint.Service) &&
+		(s.Endpoint == "" || s.Endpoint == endpoint.Endpoint)
+}
+
+// selectTool matches the published spelling, including its REST verb. A
+// second listener must never silently extend a previous selection.
+func (d *derivation) selectTool(endpoint *composition.APIContractEndpoint, spec *corerunnable.OperationSpec) (string, error) {
+	var name string
+	for i := range d.tools {
+		selection := &d.tools[i]
+		if !selection.matches(endpoint, spec.Method) {
+			continue
+		}
+		source := endpoint.Service + "/" + endpoint.Endpoint
+		if previous := d.matches[i].source; previous != "" {
+			return "", fmt.Errorf("%s tools[%d]: ambiguous method %q on %s and %s, specify service and endpoint", contractSurfacesConfigFile, i, spec.Method, previous, source)
+		}
+		if name != "" {
+			return "", fmt.Errorf("%s tools[%d]: duplicate selection of %s on %s", contractSurfacesConfigFile, i, spec.Method, source)
+		}
+		d.matches[i].source = source
+		if selection.Name != "" {
+			spec.Tool.Name = selection.Name
+		}
+		if selection.Description != "" {
+			spec.Tool.Description = selection.Description
+		}
+		if err := corerunnable.ValidateToolExposure(spec.Tool); err != nil {
+			return "", fmt.Errorf("%s tools[%d]: %w", contractSurfacesConfigFile, i, err)
+		}
+		name = spec.Tool.GetName()
+		if previous := d.published[name]; previous != "" {
+			return "", fmt.Errorf("%s tools[%d]: duplicate tool name %q for %s and %s", contractSurfacesConfigFile, i, name, previous, spec.Method)
+		}
+		d.published[name] = spec.Method
+	}
+	return name, nil
 }
 
 // record writes one derived operation into the tree and the index. The
@@ -615,6 +703,10 @@ func (d *derivation) record(endpoint *composition.APIContractEndpoint, name stri
 		}
 	}
 	operation := pkg.GetServiceOperations()[0]
+	publishedTool, err := d.selectTool(endpoint, spec)
+	if err != nil {
+		return err
+	}
 	packageBytes, err := runnablespkg.CanonicalJSON(pkg)
 	if err != nil {
 		return fmt.Errorf("%s: cannot encode the derived package: %w", operation.GetOperation(), err)
@@ -631,6 +723,7 @@ func (d *derivation) record(endpoint *composition.APIContractEndpoint, name stri
 	d.origins[pkg.GetIdentity().GetName()] = origin
 	d.index.Operations = append(d.index.Operations, runnablespkg.IndexEntry{
 		Name:          pkg.GetIdentity().GetName(),
+		PublishedTool: publishedTool,
 		Version:       pkg.GetIdentity().GetVersion(),
 		Digest:        pkg.GetDigest(),
 		Service:       endpoint.Service,

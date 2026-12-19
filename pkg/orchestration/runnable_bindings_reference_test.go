@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/codefly-dev/cli/pkg/runnables"
+	"github.com/codefly-dev/cli/pkg/runnables/runnablestest"
 	"github.com/codefly-dev/core/resources"
 	"github.com/stretchr/testify/require"
 )
@@ -22,7 +23,7 @@ func TestOneRunnableBindingsFileResolvesInEveryNamingScope(t *testing.T) {
 		"workspace.codefly.yaml":                                           "name: bare\nlayout: modules\nmodules:\n    - name: payments\n    - name: authority\n",
 		"modules/payments/module.codefly.yaml":                             "kind: module\nname: payments\nservices:\n    - name: worker\n",
 		"modules/authority/module.codefly.yaml":                            "kind: module\nname: authority\nservices:\n    - name: hop\n",
-		"configurations/local/" + runnables.RunnableBindingsGroup + ".env": `DOCUMENTS__APPLY={"call":{"address":"${endpoint:authority/hop/http}","connect":{"procedure":"/documents.v1.Ingest/Apply"}}}` + "\n",
+		"configurations/local/" + runnables.RunnableBindingsGroup + ".env": "DOCUMENTS__APPLY=" + runnablestest.Prepared(t, "apply", "${endpoint:authority/hop/http}") + "\n",
 		// The worker offers the operation, which is what selects its binding
 		// for delivery (runnables.PreparedSelectionFor).
 		"configurations/local/" + runnables.OfferedToolsGroup + ".env": `PAYMENTS=["DOCUMENTS__APPLY"]` + "\n",

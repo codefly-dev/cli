@@ -14,7 +14,6 @@ import (
 	runnablespkg "github.com/codefly-dev/cli/pkg/runnables"
 	"github.com/codefly-dev/core/configurations"
 	modulecontract "github.com/codefly-dev/core/contracts/module"
-	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	"github.com/codefly-dev/core/resources"
 )
 
@@ -44,14 +43,8 @@ import (
 type preparedGrant struct {
 	key      string
 	audience string
-	invoke   []preparedScope
-	lookup   []preparedScope
-}
-
-// preparedScope is one resource kind and the actions a binding asks for on it.
-type preparedScope struct {
-	kind    string
-	actions []string
+	invoke   []runnablespkg.KindScope
+	lookup   []runnablespkg.KindScope
 }
 
 // installsPreparedBindings reports whether any of a module's services declares
@@ -87,8 +80,8 @@ func preparedGrants(provided *configurations.WorkspaceConfigurations) ([]prepare
 			grants = append(grants, preparedGrant{
 				key:      value.GetKey(),
 				audience: policy.GetAudience(),
-				invoke:   kindScopes(policy.GetInvokeScopes()),
-				lookup:   kindScopes(policy.GetLookupScopes()),
+				invoke:   runnablespkg.KindScopes(policy.GetInvokeScopes()),
+				lookup:   runnablespkg.KindScopes(policy.GetLookupScopes()),
 			})
 		}
 	}
@@ -101,27 +94,6 @@ func preparedGrants(provided *configurations.WorkspaceConfigurations) ([]prepare
 	return grants, nil
 }
 
-// kindScopes keeps each scope's kind and actions and drops its resource ids,
-// merging scopes over one kind, sorted by kind and action.
-func kindScopes(scopes []*basev1.WorkScopeV1) []preparedScope {
-	byKind := map[string][]string{}
-	for _, scope := range scopes {
-		kind := scope.GetResourceKind()
-		for _, action := range scope.GetActions() {
-			if !slices.Contains(byKind[kind], action) {
-				byKind[kind] = append(byKind[kind], action)
-			}
-		}
-	}
-	out := make([]preparedScope, 0, len(byKind))
-	for kind, actions := range byKind {
-		sort.Strings(actions)
-		out = append(out, preparedScope{kind: kind, actions: actions})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].kind < out[j].kind })
-	return out
-}
-
 // requestBinding is the binding the module's request asks for.
 func (g *preparedGrant) requestBinding() solutionhost.AuthorityBinding {
 	operations := map[string][]string{modulecontract.OperationInvoke: scopeStrings(g.invoke)}
@@ -131,11 +103,11 @@ func (g *preparedGrant) requestBinding() solutionhost.AuthorityBinding {
 	return solutionhost.AuthorityBinding{ID: g.key, Audience: g.audience, Operations: operations}
 }
 
-func scopeStrings(scopes []preparedScope) []string {
+func scopeStrings(scopes []runnablespkg.KindScope) []string {
 	var out []string
 	for _, scope := range scopes {
-		for _, action := range scope.actions {
-			out = append(out, scope.kind+":"+action)
+		for _, action := range scope.Actions {
+			out = append(out, scope.ResourceKind+":"+action)
 		}
 	}
 	sort.Strings(out)
@@ -185,30 +157,20 @@ func appendPreparedBindings(authority *solutionhost.Authority, module string, gr
 // preparedBindingDelegationMode is the mode every generated entry carries.
 const preparedBindingDelegationMode = "module_actor"
 
-// envelopeScope is one scope of an envelope entry, in the host's grant shape.
-type envelopeScope struct {
-	ResourceKind string   `json:"resource_kind"`
-	Actions      []string `json:"actions"`
-}
-
 // envelopeEntry is one operation audience of an envelope grant, in the host's
 // grant shape.
 type envelopeEntry struct {
-	DelegationMode string          `json:"delegation_mode"`
-	Audience       string          `json:"audience"`
-	InvokeScopes   []envelopeScope `json:"invoke_scopes"`
-	LookupScopes   []envelopeScope `json:"lookup_scopes,omitempty"`
+	DelegationMode string                   `json:"delegation_mode"`
+	Audience       string                   `json:"audience"`
+	InvokeScopes   []runnablespkg.KindScope `json:"invoke_scopes"`
+	LookupScopes   []runnablespkg.KindScope `json:"lookup_scopes,omitempty"`
 }
 
 func (g *preparedGrant) envelopeEntry() envelopeEntry {
-	entry := envelopeEntry{DelegationMode: preparedBindingDelegationMode, Audience: g.audience}
-	for _, scope := range g.invoke {
-		entry.InvokeScopes = append(entry.InvokeScopes, envelopeScope{ResourceKind: scope.kind, Actions: slices.Clone(scope.actions)})
+	return envelopeEntry{
+		DelegationMode: preparedBindingDelegationMode, Audience: g.audience,
+		InvokeScopes: g.invoke, LookupScopes: g.lookup,
 	}
-	for _, scope := range g.lookup {
-		entry.LookupScopes = append(entry.LookupScopes, envelopeScope{ResourceKind: scope.kind, Actions: slices.Clone(scope.actions)})
-	}
-	return entry
 }
 
 // WithPreparedBindingGrants returns the composition's envelope grants with an

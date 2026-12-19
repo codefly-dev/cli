@@ -20,7 +20,7 @@ not; nothing here is a promise about the unimplemented parts.
 | `codefly add runnable <name> --agent=<name>:<version> --handler=<path>` | Create a declaration and scaffold through the real Builder agent |
 | `codefly build runnable <name> [--output=<new-directory>] [--json]` | Prepare and package through the agent, verify archive bytes, write `artifacts/runnable-package.json` |
 | `codefly build runnable <name> --image-repository=<prefix> [--json]` | Verify an image recipe and load the local image |
-| `codefly generate runnables [module] [--check]` | Derive a SERVICE-facility package for every gRPC method a module's contracts mark with the operation option |
+| `codefly generate runnables [module] [--check]` | Derive a SERVICE-facility package for eligible served methods and marked routes, and publish owner-selected tools |
 | `codefly generate runnable-bindings [--env=<env>] [--naming-scope=<scope>] [--call-endpoint=<module>/<service>/<endpoint>] [--check]` | Resolve the environment's scope selections, owner endpoints and declared `runnable-call-endpoint` into prepared bindings |
 | `codefly list runnables [--module=<m>] [--json]` | List the workspace's runnables with their immutable identity, pinned agent, execution facilities and timeout |
 | `codefly show runnable <name> [--version=<v>] [--json]` | Show one runnable's contract, execution bounds and dependency resolution |
@@ -34,15 +34,13 @@ resolves service agents.
 
 ### Derived SERVICE-facility packages
 
-A unary, idempotent method an owner service already publishes becomes a
-Runnable by **derivation, not by authoring**. The method carries core's
-`codefly.runnable.v1.operation` option; `codefly generate runnables` reads it
-off the `contract.binpb` that `generate contracts` already published and writes
-a SERVICE-facility package per marked method under `contracts/runnables`. Core
-owns the option, the descriptor-to-bounded-schema projection and
-`runnable.PackageFromMethod`; the CLI owns running them over a module's
-published contracts, the layout on disk and the drift gate. Nothing about the
-contract is authored twice — it is the projection of the method's own messages.
+Core derives eligible unary operations from the served method's
+`authority.hop.v1.policy` or explicit `codefly.runnable.v1.operation`.
+A default operation is read-only when it requires at least one action and
+every required and optional (`carries`) action is exactly `read`. A possible
+write makes the default a mutation even if the caller currently lacks that
+permission. Only required scopes enter the default grant request.
+`codefly.runnable.v1.exclude` prevents derivation altogether.
 
 Where an operation's audience comes from decides what the module must publish.
 
@@ -94,8 +92,7 @@ rather than from descriptors: `generate runnables` derives every route marked
 the same tree and index, and `generate runnable-bindings` prepares each keyed
 `<SOLUTION>__<OPERATION>` with a `rest` route — the verb and path — at the
 solution's `http` endpoint. solution-runtime-go marks every read a backend
-serves, so a solution's `GET` reads become read-only Runnables, and so tools,
-with nothing hand-written (codefly-dev/cli#1184).
+serves, so eligible `GET` routes become read-only Runnables.
 
 This is a separate path from `build runnable`, not a branch in it. A SERVICE
 package has no archive and no launch command: the implementation is the method
@@ -123,6 +120,47 @@ layout, the refusal rules and how the release version is derived. What this
 does *not* do is invoke anything: no CLI command invokes a Runnable, derived or
 authored. Preparing each operation's binding for an environment is
 [`generate runnable-bindings`](commands.md#generate-runnable-bindings).
+
+### Publish agent tools
+
+In the provider's `contracts.codefly.yaml`, list the operations an agent may
+discover. Existing listener inventories can stay under `surfaces`. For example,
+a provider serving both Connect and REST could publish these two operations.
+
+```yaml
+schema: codefly/module-contracts-config/v1
+tools:
+  - method: /documents.v1.Documents/SearchDocuments
+    service: documents
+    endpoint: connect
+    name: search_documents
+    description: Search documents visible to the caller.
+  - method: GET /v1/documents/history
+```
+
+- Use the exact `method` from `contracts/runnables/index.json`. When several
+  listeners match, add `service` or `endpoint` to select exactly one.
+- Optional `name` and `description` override the default presentation.
+  The operation still owns its effect, execution policy and authority.
+- An absent file, omitted `tools` or `tools: []` publishes nothing.
+  Unknown or ambiguous operations, duplicate selections, invalid metadata
+  and duplicate tool names fail generation before it replaces the tree.
+
+**Migration.** Review the current offers in `runnable-tools.env`, publish the
+corresponding operations in each owner, and run `codefly generate runnables`
+there. The generated index records `published_tool` only on selected rows.
+Regenerate `codefly generate runnable-bindings --env <env>` in the composition.
+Run both generators with `--check` to catch stale output. Update consumers
+to a Core version supporting `tool_published` before rollout. Older bindings
+have no opt-in, even if they contain tool metadata.
+
+Removing a selection follows the same regeneration steps. Remove the prepared
+ID from consumer offers too. A remaining offer for an unpublished tool fails
+delivery and identifies the consumer and binding. If the last tool is withdrawn,
+set that consumer’s entry to `[]`. Keep the same prepared ID in
+`runtime-execution/installation-json` for any workflow that still needs it.
+The binding keeps its resolved scopes and resource restrictions. Existing
+caller permissions apply in both cases.
 
 ### Required scope slots and tool exposure
 
@@ -186,9 +224,8 @@ materialized first stays materialized (dependency cache, overlay, receipt and
 
 The generated `configurations/<profile>/runnable-bindings.env` carries Core's
 `codefly.runnable-prepared/v1` bindings: owner coordinates, the resolved JSON
-call target, bounded contract and digest, and concrete policy. Tool metadata
-survives preparation; absence remains `ErrNotATool`, and exposure grants no
-authority. A gRPC operation is called only on a Connect endpoint whose
+call target, bounded contract and digest, and concrete policy. Only `tool_published: true` permits tool projection.
+Candidate metadata alone grants no access. A gRPC operation is called only on a Connect endpoint whose
 published served set contains both the operation and its Lookup; no match or
 multiple matches are refused. A directly published Connect operation uses that
 endpoint with the same membership checks. Legacy gRPC-only catalogs must publish
@@ -212,8 +249,21 @@ RUNTIME=[]
 ```
 
 The example illustrates the format, not a default offer. Omitted consumers and
-`[]` offer nothing. An offered id absent from this environment's prepared catalog
-refuses resolution by name. Profile inheritance and native invocation overrides
+`[]` offer nothing. An offered ID must reference a prepared, owner-published
+binding. Duplicate offers and colliding tool names fail resolution. Two entries
+matching the same consumer, including aliases such as `MY_AGENT` and `my-agent`,
+also fail resolution.
+
+`runnables.ResolveInstallation` returns the selected binding keys and a separate
+list of direct agent tools. Each tool retains the exact prepared binding key
+and audience. Tools are sorted by binding key, with sorted resource kinds
+and actions. Runtime-only selections and resource IDs stay out of this list.
+An omitted offer and an explicit `[]` both select zero tools. `OffersDeclared`
+records whether an entry was present, so a host can distinguish these inputs.
+The host must associate the consumer with an installation before applying
+these limits. This CLI does not update Authority's live agent declarations.
+
+Profile inheritance and native invocation overrides
 use the existing workspace-configuration mechanism; no operation list is inferred
 from producer tool exposure. Remove an id and render/publish again to revoke it.
 Modules cannot supply this group themselves. Core's composition provenance is

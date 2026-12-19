@@ -24,20 +24,39 @@ import (
 const contractSurfacesConfigFile = "contracts.codefly.yaml"
 const contractSurfacesConfigSchema = "codefly/module-contracts-config/v1"
 
+type contractConfig struct {
+	Schema   string            `yaml:"schema"`
+	Surfaces map[string]string `yaml:"surfaces"`
+	Tools    []toolSelection   `yaml:"tools"`
+}
+
+type toolSelection struct {
+	Method      string `yaml:"method"`
+	Service     string `yaml:"service"`
+	Endpoint    string `yaml:"endpoint"`
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+}
+
 // Publication configuration belongs to the CLI, like clients.codefly.yaml;
 // service.spec belongs to the agent and must not acquire CLI-only settings.
 func loadContractSurfacePaths(module *resources.Module) (map[string]string, error) {
-	path := filepath.Join(module.Dir(), contractSurfacesConfigFile)
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	config, err := loadContractConfig(module)
 	if err != nil {
 		return nil, err
 	}
-	var config struct {
-		Schema   string            `yaml:"schema"`
-		Surfaces map[string]string `yaml:"surfaces"`
+	return config.Surfaces, nil
+}
+
+func loadContractConfig(module *resources.Module) (*contractConfig, error) {
+	var config contractConfig
+	path := filepath.Join(module.Dir(), contractSurfacesConfigFile)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return &config, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
 	decoder.KnownFields(true)
@@ -59,7 +78,7 @@ func loadContractSurfacePaths(module *resources.Module) (map[string]string, erro
 			return nil, fmt.Errorf("%s: surfaces[%s] must name a declared service and a service-relative JSON file; see docs/commands.md#generate-contracts", path, service)
 		}
 	}
-	return config.Surfaces, nil
+	return &config, nil
 }
 
 // The inventory is projected from its owner's registration/routing tables,

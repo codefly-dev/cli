@@ -38,7 +38,8 @@ type Identity struct {
 	// "<service>/<endpoint>/<Method>". It is empty for an authored runnable,
 	// which is the distinction a reader needs: a derived row is regenerated
 	// from a contract, not edited.
-	Source string `json:"source,omitempty"`
+	Source        string `json:"source,omitempty"`
+	PublishedTool string `json:"published_tool,omitempty"`
 }
 
 // NewIdentity projects a loaded runnable. The runnable must have come from

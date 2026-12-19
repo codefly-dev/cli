@@ -11,6 +11,7 @@ import (
 
 	solutionhost "github.com/codefly-dev/authority/libraries/solutionhost/go"
 	"github.com/codefly-dev/cli/pkg/environments"
+	"github.com/codefly-dev/cli/pkg/runnables"
 	modulecontract "github.com/codefly-dev/core/contracts/module"
 	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	runnablev1 "github.com/codefly-dev/core/generated/go/codefly/runnable/v1"
@@ -36,7 +37,8 @@ func preparedValue(t *testing.T) string {
 	t.Helper()
 	const spelling = "/acme.items.v1.Items/Apply"
 	value, err := corerunnable.EncodePrepared(&runnablev1.PreparedBinding{
-		Operation: &runnablev1.PreparedOperation{Module: "owner", Service: "items", Endpoint: "grpc", Spelling: spelling},
+		ToolPublished: true,
+		Operation:     &runnablev1.PreparedOperation{Module: "owner", Service: "items", Endpoint: "grpc", Spelling: spelling},
 		Call: &runnablev1.PreparedCall{
 			Address: "http://items-connect.owner:8081",
 			Route:   &runnablev1.PreparedCall_Connect{Connect: &runnablev1.ConnectProcedure{Procedure: spelling}},
@@ -277,8 +279,8 @@ func TestAPublishListsPreparedBindingsInTheEnvelopeItDelivers(t *testing.T) {
 // headless work only.
 func TestAPreparedBindingAddressedToTheInstallerItselfIsRequestedNotEnveloped(t *testing.T) {
 	grants := []preparedGrant{
-		{key: "SHOP__API_CONNECT_LIST", audience: "shop", invoke: []preparedScope{{kind: "shop.items", actions: []string{"read"}}}},
-		{key: "ACME__ITEMS_CONNECT_READ", audience: "acme.items", invoke: []preparedScope{{kind: "acme.item", actions: []string{"read"}}}},
+		{key: "SHOP__API_CONNECT_LIST", audience: "shop", invoke: []runnables.KindScope{{ResourceKind: "shop.items", Actions: []string{"read"}}}},
+		{key: "ACME__ITEMS_CONNECT_READ", audience: "acme.items", invoke: []runnables.KindScope{{ResourceKind: "acme.item", Actions: []string{"read"}}}},
 	}
 	authority := &solutionhost.Authority{Principal: "shop"}
 	require.NoError(t, appendPreparedBindings(authority, "shop", grants))

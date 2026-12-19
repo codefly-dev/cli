@@ -131,6 +131,31 @@ func TestRuntimeInstallationSelectsReachPerConsumer(t *testing.T) {
 	}
 }
 
+func TestAgentToolPermissionsMatchNativeAndRenderedDelivery(t *testing.T) {
+	ctx := context.Background()
+	w := writeInstallerWorkspace(t, true, preparedKey+"="+preparedValue(t)+"\n")
+	service, err := w.module.LoadServiceFromName(ctx, "api")
+	require.NoError(t, err)
+	native, err := orchestration.NewFlow(ctx, w.workspace, nil, nil, w.env, orchestration.RunMode)
+	require.NoError(t, err)
+	native.WithRuntimeContext(resources.RuntimeContextNative)
+	require.NoError(t, native.ConfigurationManager.Load(ctx, w.env.Runtime()))
+	for _, resolve := range []WorkspaceConfigurationResolver{
+		native.WorkspaceConfigurationsFor,
+		selectionResolver(w.workspace, w.env, orchestration.SnapshotMode),
+	} {
+		delivered, err := resolve(ctx, service)
+		require.NoError(t, err)
+		got, err := runnables.ResolveInstallation(service, delivered)
+		require.NoError(t, err)
+		require.True(t, got.OffersDeclared)
+		require.Equal(t, []runnables.AgentTool{{
+			Binding: preparedKey, Name: "Apply", Audience: "acme.items",
+			Scopes: []runnables.KindScope{{ResourceKind: "acme.item", Actions: []string{"read", "write"}}},
+		}}, got.Tools)
+	}
+}
+
 func TestNativePreparedSelectionUsesInvocationOverride(t *testing.T) {
 	ctx := context.Background()
 	w := writeInstallerWorkspace(t, true, preparedKey+"="+preparedValue(t)+"\n")

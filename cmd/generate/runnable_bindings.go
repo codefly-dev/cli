@@ -110,9 +110,9 @@ owner must still serve it.
 In workspace.codefly.yaml, environments[].runnable-scope-selections maps each
 binding key (MODULE__OPERATION) to Core ScopeSelection messages: slot, invoke,
 and lookup. Every required slot needs exact resource kinds, actions and ids;
-missing selections, wildcards and overlapping kinds are refused. Every
-operation is a tool; its presentation and effect are carried from the derived
-policy. See docs/runnable.md for the selection YAML.
+missing selections, wildcards and overlapping kinds are refused. Only tools
+selected by the owner in contracts.codefly.yaml may be offered to agents.
+Workflow bindings still prepare. See docs/runnable.md for the selection YAML.
 
 An environment that installs an operation for no resource answers its key with
 an explicitly empty list, KEY: []. That operation is declined: its key is absent
@@ -505,6 +505,10 @@ func prepareRunnable(ctx context.Context, module *resources.Module, operation *r
 		return nil, fmt.Errorf("a derived package carries exactly one service operation, found %d", len(pkg.GetServiceOperations()))
 	}
 	descriptor := pkg.GetServiceOperations()[0]
+	entry := operation.Entry
+	if entry.PublishedTool != "" && (entry.PublishedTool != operation.Operation.Tool.GetName() || entry.Method != descriptor.GetOperation() || entry.Method != operation.Operation.Method || entry.Service != descriptor.GetName() || entry.Endpoint != descriptor.GetEndpoint() || entry.Name != pkg.GetIdentity().GetName()) {
+		return nil, fmt.Errorf("published tool %q disagrees with the derived operation; regenerate runnables", entry.PublishedTool)
+	}
 	call, kind, err := resolver.callTarget(ctx, module, operation.Entry.Service, operation.Entry.Endpoint, descriptor.GetOperation(), operation.Operation.LookupMethod)
 	if err != nil {
 		return nil, err
@@ -531,6 +535,7 @@ func prepareRunnable(ctx context.Context, module *resources.Module, operation *r
 		return nil, fmt.Errorf("environment %s runnable-scope-selections[%s] in workspace.codefly.yaml: %w", resolver.env.Name, key, err)
 	}
 	return &runnablev1.PreparedBinding{
+		ToolPublished: entry.PublishedTool != "",
 		Operation: &runnablev1.PreparedOperation{
 			Module:   descriptor.GetModule(),
 			Service:  descriptor.GetName(),
