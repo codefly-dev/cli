@@ -132,3 +132,36 @@ egress:
 		t.Fatalf("no environment, HOSTS = %q", got)
 	}
 }
+
+func TestStrictK3dMeshRequiresHostAndKnownKeys(t *testing.T) {
+	const body = "service-mesh:\n  require-hop-only: true\n"
+	env := decodeEnvironment(t, body)
+	if err := env.validateServiceMesh(); err == nil || !strings.Contains(err.Error(), "requires a host") {
+		t.Fatalf("strict mesh accepted without a host: %v", err)
+	}
+	env.Host = &EnvironmentHost{}
+	if err := env.validateServiceMesh(); err != nil {
+		t.Fatal(err)
+	}
+	var invalid Environment
+	if err := yaml.Unmarshal([]byte(strings.Replace(body, "require-hop-only", "required-hop-only", 1)), &invalid); err == nil {
+		t.Fatal("typo silently disabled hop enforcement")
+	}
+}
+
+func TestCellPermissionsAreExplicit(t *testing.T) {
+	const base = "cell:\n  shop/api: {presenter: [http], "
+	const grant = "{consumer: shop/reader, method: GET, path: /reports}"
+	for _, body := range []string{
+		"permissons: {http: []}", "permissions: null", "permissions: {}", "permissions: {http: null}",
+		"permissions: {unknown: []}", "permissions: {http: [" + grant + ", " + grant + "]}",
+		"permissions: {http: [" + strings.Replace(grant, "GET", "*", 1) + "]}",
+		"permissions: {http: [" + strings.Replace(grant, "/reports", "/reports/*", 1) + "]}",
+		"permissions: {http: [" + strings.Replace(grant, "GET", "GET, admin: true", 1) + "]}",
+	} {
+		var env Environment
+		if err := yaml.Unmarshal([]byte(base+body+"}"), &env); err == nil && env.validateCell() == nil {
+			t.Errorf("accepted %s", body)
+		}
+	}
+}

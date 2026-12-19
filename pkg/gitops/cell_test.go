@@ -972,3 +972,39 @@ func TestCellFileRefusesATreeOfAModuleTheWorkspaceDoesNotCompose(t *testing.T) {
 	require.Equal(t, []string{".codefly/renders/staging/modules/proposals"}, again.Removed)
 	require.NoDirExists(t, withdrawn.Path)
 }
+
+func TestCellFileCarriesProtectedHTTPPermissions(t *testing.T) {
+	for _, tc := range []struct {
+		list     string
+		consumer string
+	}{
+		{"[]", ""},
+		{"[{consumer: shop/api, method: GET, path: /reports}]", "shop/api"},
+		{"[{consumer: billing/ledger, method: GET, path: /reports}]", "billing/ledger"},
+	} {
+		t.Run(tc.list, func(t *testing.T) {
+			workspace := writeCellWorkspace(t, [3]string{resources.WorkspaceConfigurationName, "presenter: [http]", "presenter: [http], permissions: {http: " + tc.list + "}"})
+			env := selectedEnvironment(t, workspace, "staging")
+			renderCellTree(t, workspace, "shop", "api", "acme-shop", "staging")
+			renderCellTree(t, workspace, "billing", "ledger", "acme-billing", "staging")
+			result, err := RenderCell(context.Background(), workspace, env)
+			if tc.consumer == "billing/ledger" {
+				require.ErrorContains(t, err, "undeclared consumer")
+				return
+			}
+			require.NoError(t, err)
+			data, err := os.ReadFile(result.Path)
+			require.NoError(t, err)
+			file, err := cellfile.Parse(data)
+			require.NoError(t, err)
+			endpoints := file.Namespaces[1].Workloads[0].Endpoints
+			require.Nil(t, endpoints[0].Permissions)
+			require.NotNil(t, endpoints[1].Permissions)
+			if tc.consumer == "" {
+				require.Empty(t, *endpoints[1].Permissions)
+			} else {
+				require.Equal(t, []cellfile.HTTPPermission{{Consumer: tc.consumer, Method: "GET", Path: "/reports"}}, *endpoints[1].Permissions)
+			}
+		})
+	}
+}

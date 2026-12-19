@@ -72,6 +72,38 @@ Producers must supply:
   the service declares a presenter endpoint under `cell:`; a service the
   workspace does not have, an unknown key, a `codefly.dev/` label and a label
   the rendered Service already carries are refused too.
+- Restrict an existing consumer of a protected HTTP endpoint by declaring
+  `permissions` under its provider's `cell` entry. Keep the Service attachment
+  above. Each entry names one consumer, HTTP method and exact path.
+
+  ```yaml
+  cell:
+    shop/api:
+      presenter: [http]
+      permissions:
+        http:
+          - {consumer: billing/ledger, method: GET, path: /reports}
+          - {consumer: shop/worker, method: POST, path: /jobs}
+  ```
+
+  The cell file carries this list on the endpoint. Istio admits those
+  operations for the named workload identities. Other callers and operations
+  on that listener are denied. Use `http: []` to revoke everything. **Deleting
+  the endpoint's permissions entry restores the previous port-wide policy.**
+  Update the cell reader before publishing this field. Older strict readers
+  reject it. The rules do not establish the user's identity or resource rights.
+- To test deployed reachability rules in a disposable k3d environment,
+  set `service-mesh.require-hop-only: true` on that environment. This also
+  works alongside the `services` map. A host and a routing hop with a mesh
+  principal are required. The renderer applies the deployed hop restrictions
+  even on a declared developer cluster. A routed listener must admit exactly
+  the hop principal, including when a sibling, worker or co-signed admission
+  requests access. A routed endpoint must have a distinct Service port
+  and container target port within its service. Unrouted ports retain their declared rules. This setting
+  does not install Istio, attach a waypoint, remove local developer credentials
+  or prove that traffic traverses a filter. Check the effective Service and
+  pod paths independently. Ordinary developer clusters keep their current
+  direct access when the setting is absent.
 - Where every workload exports operational telemetry, under `telemetry`: the
   OTLP intake the cell's infrastructure provides, resolved by the producer like
   every other address, as an `https://` (or, declared `insecure`, `http://`) URL:

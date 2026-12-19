@@ -599,3 +599,64 @@ func TestACompositionWithNoHopIsUnchanged(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []string{toolPrincipal}, hopCellEdge(t, edges, "api", "internal").Principals)
 }
+
+func TestStrictK3dRoutesOnlyThroughTheHop(t *testing.T) {
+	for _, tc := range []struct{ name, path, manifest, refusal string }{
+		{"published", "", "", ""},
+		{"direct", "side/services/tool", toolReachingInternal, toolPrincipal},
+		{"sibling", "platform/services/worker", strings.Replace(workerReachingInternal, "name: internal", "name: web", 1), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string]string{
+				resources.WorkspaceConfigurationName: strings.Replace(hopCellWorkspace(""), "    cluster:", "    service-mesh:\n      require-hop-only: true\n    cluster:", 1),
+			}
+			if tc.path != "" {
+				files["modules/"+tc.path+"/"+resources.ServiceConfigurationName] = tc.manifest
+			}
+			workspace, _ := hopCell(t, files)
+			env, err := environments.Select(workspace, "local")
+			require.NoError(t, err)
+			require.True(t, env.DeclaresLocalK3d())
+			edges, err := hopCellEdges(t, workspace, env, "platform")
+			if tc.refusal != "" {
+				require.ErrorContains(t, err, tc.refusal)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{hopPrincipal}, hopCellEdge(t, edges, "api", "web").Principals)
+		})
+	}
+}
+
+// An implicit self edge is normally added for workers sharing a service
+// account. In strict mode it cannot reach a routed application listener.
+func TestStrictK3dRejectsImplicitSelfEdge(t *testing.T) {
+	workspace, _ := hopCell(t, nil)
+	env, err := environments.Select(workspace, "local")
+	require.NoError(t, err)
+	env.ServiceMesh = &environments.EnvironmentServiceMesh{RequireHopOnly: true}
+	module, services := moduleServices(t, workspace, "platform")
+	ports := hopCellPorts()
+	_, err = deriveMeshEdges(t.Context(), workspace, env, module, services, ports, ports, map[string]bool{"platform/api": true})
+	require.ErrorContains(t, err, "service-mesh.require-hop-only: platform/api/web")
+}
+
+func TestStrictK3dRejectsPortAliases(t *testing.T) {
+	workspace, _ := hopCell(t, nil)
+	env, err := environments.Select(workspace, "local")
+	require.NoError(t, err)
+	env.ServiceMesh = &environments.EnvironmentServiceMesh{RequireHopOnly: true}
+	module, services := moduleServices(t, workspace, "platform")
+	for _, side := range []string{"service", "target"} {
+		t.Run(side, func(t *testing.T) {
+			ports, targets := hopCellPorts(), hopCellPorts()
+			affected := ports["platform/api"]
+			if side == "target" {
+				affected = targets["platform/api"]
+			}
+			affected["internal"] = affected["web"]
+			_, err := deriveMeshEdges(t.Context(), workspace, env, module, services, ports, targets, nil)
+			require.ErrorContains(t, err, "shares a "+side+" port")
+		})
+	}
+}

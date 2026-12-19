@@ -494,6 +494,50 @@ func refuseReservedIdentity(module, unit string, rendered *renderedWorkload, sel
 	return nil
 }
 
+// cellEndpoints binds permissions only after resolving the listener and its callers.
+// Preserve an explicit empty list so revocation survives the cell file round trip.
+func cellEndpoints(workload *cellfile.Workload, service *resources.Service, grant environments.EnvironmentCellWorkload,
+	consumers map[string][]string, selfConsuming bool, servicePorts, containerPorts map[string]uint32) error {
+	for _, endpoint := range service.Endpoints {
+		if endpoint == nil {
+			continue
+		}
+		callers := consumers[workload.Service+"/"+endpoint.Name]
+		if selfConsuming && !slices.Contains(callers, workload.Service) {
+			callers = append(append([]string(nil), callers...), workload.Service)
+		}
+		entry := cellfile.Endpoint{
+			Name: endpoint.Name, API: endpoint.API,
+			Port:        int(containerPorts[endpoint.Name]),
+			ServicePort: int(servicePorts[endpoint.Name]),
+			Consumers:   callers,
+			Presenter:   slices.Contains(grant.Presenter, endpoint.Name),
+		}
+		if permissions, ok := grant.Permissions[endpoint.Name]; ok {
+			if !entry.Presenter || entry.API != "http" {
+				return fmt.Errorf("%s/%s: permissions require a protected HTTP endpoint", workload.Service, endpoint.Name)
+			}
+			for _, permission := range permissions {
+				if !slices.Contains(callers, permission.Consumer) {
+					return fmt.Errorf("%s/%s: HTTP permission for undeclared consumer %s", workload.Service, endpoint.Name, permission.Consumer)
+				}
+			}
+			entry.Permissions = &permissions
+		}
+		workload.Endpoints = append(workload.Endpoints, entry)
+	}
+	sort.Slice(workload.Endpoints, func(i, j int) bool { return workload.Endpoints[i].Name < workload.Endpoints[j].Name })
+	// A presenter endpoint the service does not declare would be a
+	// protection the cell never builds and a listener that refuses
+	// every caller: refused here, by name.
+	for _, name := range grant.Presenter {
+		if !slices.ContainsFunc(workload.Endpoints, func(e cellfile.Endpoint) bool { return e.Name == name }) {
+			return fmt.Errorf("unit %s: the environment declares presenter endpoint %q, which the service does not declare", workload.Service, name)
+		}
+	}
+	return nil
+}
+
 // cellNamespace derives one module's namespace entry from its rendered tree
 // and the composition's declarations for it.
 func cellNamespace(ctx context.Context, workspace *resources.Workspace, env *environments.Environment, tree string, inventory *Inventory, consumers map[string][]string, paired bool) (cellfile.Namespace, error) {
@@ -582,31 +626,8 @@ func cellNamespace(ctx context.Context, workspace *resources.Workspace, env *env
 			// once and listens on nothing, so it declares none — a policy
 			// derived from it would grant a Job the service's reachability.
 			if service != nil && servingKind(workload.Kind) {
-				for _, endpoint := range service.Endpoints {
-					if endpoint == nil {
-						continue
-					}
-					callers := consumers[workload.Service+"/"+endpoint.Name]
-					if selfConsuming && !slices.Contains(callers, workload.Service) {
-						callers = append(append([]string(nil), callers...), workload.Service)
-					}
-					entry := cellfile.Endpoint{
-						Name: endpoint.Name, API: endpoint.API,
-						Port:        int(containerPorts[endpoint.Name]),
-						ServicePort: int(servicePorts[endpoint.Name]),
-						Consumers:   callers,
-						Presenter:   slices.Contains(grant.Presenter, endpoint.Name),
-					}
-					workload.Endpoints = append(workload.Endpoints, entry)
-				}
-				sort.Slice(workload.Endpoints, func(i, j int) bool { return workload.Endpoints[i].Name < workload.Endpoints[j].Name })
-				// A presenter endpoint the service does not declare would be a
-				// protection the cell never builds and a listener that refuses
-				// every caller: refused here, by name.
-				for _, name := range grant.Presenter {
-					if !slices.ContainsFunc(workload.Endpoints, func(e cellfile.Endpoint) bool { return e.Name == name }) {
-						return cellfile.Namespace{}, fmt.Errorf("unit %s/%s: the environment declares presenter endpoint %q, which the service does not declare", inventory.Module, unit.Name, name)
-					}
+				if err := cellEndpoints(&workload, service, grant, consumers, selfConsuming, servicePorts, containerPorts); err != nil {
+					return cellfile.Namespace{}, err
 				}
 				// One ingress entry per endpoint, every host once: the
 				// environment may route one endpoint through several
