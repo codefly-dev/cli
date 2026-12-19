@@ -59,7 +59,8 @@ const (
 // configuration manager and cannot be provided by authored workspace
 // configuration files.
 func RenderOwnedWorkspaceConfiguration(group string) bool {
-	return group == ModuleAuthorityConfiguration || group == ArtifactCacheConfiguration || group == EgressConfiguration
+	return group == ModuleAuthorityConfiguration || group == ArtifactCacheConfiguration || group == EgressConfiguration ||
+		resources.Match(group, runnables.ToolReviewGroup)
 }
 
 // OptionalWorkspaceConfiguration names the groups whose absence is itself an
