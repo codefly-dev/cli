@@ -76,23 +76,7 @@ func (world *World) workspaceConfigurationsFor(
 	ctx context.Context, service *resources.Service,
 	dependencyMappings []*basev1.NetworkMapping, access *basev1.NetworkAccess,
 ) ([]*basev1.Configuration, error) {
-	declared := make([]string, 0, len(service.WorkspaceConfigurationDependencies))
-	for _, dependency := range service.WorkspaceConfigurationDependencies {
-		// Run, CI and deployment peers share this resolver. Only the render
-		// projects these groups per workload; asking Core for them here requires
-		// a file the render refuses, even when no render is involved.
-		if environments.RenderOwnedWorkspaceConfiguration(dependency) {
-			continue
-		}
-		// A group whose absence is an answer, which the workspace does not
-		// provide, delivers nothing: the service reads it as not configured.
-		if world.unprovidedOptionalGroup(dependency) {
-			continue
-		}
-		if !world.excludedWorkspaceConfigurations[dependency] {
-			declared = append(declared, dependency)
-		}
-	}
+	declared := world.declaredGroupsForResolution(service)
 	// The complete set first: a reference carried by a group the service never
 	// declared resolves only if the producer it names was discovered, and only
 	// this set knows about it.
@@ -271,6 +255,27 @@ func (world *World) workspaceConfigurationsFor(
 	}
 
 	return runnables.PreparedConfigurationsFor(consumer, out)
+}
+
+func (world *World) declaredGroupsForResolution(service *resources.Service) []string {
+	declared := make([]string, 0, len(service.WorkspaceConfigurationDependencies))
+	for _, dependency := range service.WorkspaceConfigurationDependencies {
+		// Run, CI and deployment peers share this resolver. Only the render
+		// projects these groups per workload; asking Core for them here requires
+		// a file the render refuses, even when no render is involved.
+		if environments.RenderOwnedWorkspaceConfiguration(dependency) {
+			continue
+		}
+		// A group whose absence is an answer, which the workspace does not
+		// provide, delivers nothing: the service reads it as not configured.
+		if world.unprovidedOptionalGroup(dependency) {
+			continue
+		}
+		if !world.excludedWorkspaceConfigurations[dependency] {
+			declared = append(declared, dependency)
+		}
+	}
+	return declared
 }
 
 // withheldCredentials is what one service does NOT receive of the composition
