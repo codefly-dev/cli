@@ -167,6 +167,17 @@ func preparePublish(
 	if request.SinglePR {
 		return prepareSinglePR(ctx, workspace, request, restoreRevision)
 	}
+	return prepareModulePublish(ctx, workspace, request, restoreRevision, publishSnapshot, expected)
+}
+
+func prepareModulePublish(
+	ctx context.Context,
+	workspace *resources.Workspace,
+	request *PublishRequest,
+	restoreRevision string,
+	publishSnapshot bool,
+	expected []*LocalRepositoryIdentity,
+) (*preparedRepository, error) {
 	if err := rejectUnboundPublication(ctx, workspace, request.Module); err != nil {
 		return nil, err
 	}

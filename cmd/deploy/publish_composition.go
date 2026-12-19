@@ -78,27 +78,7 @@ func publishComposition(ctx context.Context) error {
 	}
 
 	if gitOpsSinglePR {
-		if env.Host == nil || len(names) < 2 || gitOpsBranch == "" {
-			return fmt.Errorf("--single-pr needs a hosted composition, two or more active modules and --promotion-branch")
-		}
-		for _, name := range names {
-			if err = publishReady(ctx, "publish", workspace.Dir(), gitOpsEnv, name); err != nil {
-				return err
-			}
-			if err = renderOwed(ctx, workspace, env, name); err != nil {
-				return fmt.Errorf("render --all before proposing %s: %w", name, err)
-			}
-		}
-		host, _, _ := env.Host.DeliveryEndpoint()
-		request := publishRequest(host)
-		request.SinglePR = true
-		if request.CommitMessage == "" {
-			request.CommitMessage = fmt.Sprintf("Promote %s to %s", strings.Join(names, ", "), env.Name)
-		}
-		if request.Title == "" {
-			request.Title = request.CommitMessage
-		}
-		return publishForReview(ctx, workspace, &request)
+		return proposeComposition(ctx, workspace, env, names)
 	}
 
 	if !gitOpsYes && !models.Confirm(ctx, fmt.Sprintf("Deploy environment %s: render what is owed, then publish and merge every changed module of %s?", env.Name, strings.Join(names, ", ")), false) {
@@ -177,6 +157,32 @@ func publishComposition(ctx context.Context) error {
 	}
 	printDeliveries(env.Name, deliveries, time.Since(started))
 	return nil
+}
+
+// proposeComposition requires all current renders before opening one review.
+// It never enters the per-module render and merge loop.
+func proposeComposition(ctx context.Context, workspace *resources.Workspace, env *environments.Environment, names []string) error {
+	if env.Host == nil || len(names) < 2 || gitOpsBranch == "" {
+		return fmt.Errorf("--single-pr needs a hosted composition, two or more active modules and --promotion-branch")
+	}
+	for _, name := range names {
+		if err := publishReady(ctx, "publish", workspace.Dir(), gitOpsEnv, name); err != nil {
+			return err
+		}
+		if err := renderOwed(ctx, workspace, env, name); err != nil {
+			return fmt.Errorf("render --all before proposing %s: %w", name, err)
+		}
+	}
+	host, _, _ := env.Host.DeliveryEndpoint()
+	request := publishRequest(host)
+	request.SinglePR = true
+	if request.CommitMessage == "" {
+		request.CommitMessage = fmt.Sprintf("Promote %s to %s", strings.Join(names, ", "), env.Name)
+	}
+	if request.Title == "" {
+		request.Title = request.CommitMessage
+	}
+	return publishForReview(ctx, workspace, &request)
 }
 
 // renderOwed says why module has no render this deploy should publish: none
