@@ -50,6 +50,15 @@ func exposedCellServiceYAML(name string) string {
 	return strings.Replace(cellServiceYAML(name), "    api: http\n", "    api: http\n    visibility: public\n    exposure: public\n", 1)
 }
 
+// Omit this section when the ledger is a deployed workload in the composition.
+const managedLedgerFixture = `    managed-services:
+      billing/ledger:
+        kind: external
+        external-name: ledger.example.test
+        port: 5432
+        egress-cidrs: [203.0.113.0/24]
+`
+
 // writeCellWorkspace lays down the cell fixture; each edit replaces one
 // string of a file, keyed by the file's path, before the workspace loads.
 func writeCellWorkspace(t *testing.T, edits ...[3]string) *resources.Workspace {
@@ -69,13 +78,7 @@ environments:
         service: shop/api
         endpoint: http
         hosts: [shop.example.test]
-    managed-services:
-      billing/ledger:
-        kind: external
-        external-name: ledger.example.test
-        port: 5432
-        egress-cidrs: [203.0.113.0/24]
-    egress:
+` + managedLedgerFixture + `    egress:
       shop/api: {hosts: [identity.example.test, {name: api.github.com, port: 8443}]}
     cell:
       shop/api: {bindings: [vault, identity], cloud-identity: true, presenter: [http]}

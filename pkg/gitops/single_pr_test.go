@@ -23,13 +23,7 @@ func singlePRWorkspace(t *testing.T) (*resources.Workspace, string, PublishReque
 	const repository = "https://github.com/codefly-test/manifests.git"
 	signer := &fakeSigner{nonce: true}
 	workspace := writeCellWorkspace(t,
-		[3]string{resources.WorkspaceConfigurationName, `    managed-services:
-      billing/ledger:
-        kind: external
-        external-name: ledger.example.test
-        port: 5432
-        egress-cidrs: [203.0.113.0/24]
-`, ""},
+		[3]string{resources.WorkspaceConfigurationName, managedLedgerFixture, ""},
 		[3]string{resources.WorkspaceConfigurationName, "delivery: billing/ledger/http", "delivery: billing/ledger/http\n      release:\n        key_id: " + signer.KeyID() + "\ngitops:\n  repo-url: " + repository + "\n  branch: main\n  path: deployments"})
 	n, err := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
 	require.NoError(t, err)
