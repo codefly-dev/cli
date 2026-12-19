@@ -63,11 +63,17 @@ func TestSinglePRStagesOneCompleteReviewAndNeverMerges(t *testing.T) {
 		require.NotNil(t, m.Delivery)
 		require.True(t, m.Delivery.Signed)
 	}
-	signed := req.Signer.(*fakeSigner).signed
-	require.Positive(t, signed)
 	require.Equal(t, "shop", plan.Members[0].Module)
 	require.Equal(t, "billing", plan.Members[1].Module)
 	require.Contains(t, plan.Changed, "deployments/cells/staging/cell.yaml")
+	requireCompleteReview(t, workspace, remote, req, plan)
+}
+
+func requireCompleteReview(t *testing.T, workspace *resources.Workspace, remote string, req PublishRequest, plan PublishPlan) {
+	t.Helper()
+	ctx := context.Background()
+	signed := req.Signer.(*fakeSigner).signed
+	require.Positive(t, signed)
 	var created atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -150,7 +156,7 @@ func TestSinglePRRefusesUnsafeReviewTargets(t *testing.T) {
 func TestSinglePRServerRefusalCannotPublishReviewBranch(t *testing.T) {
 	ctx := context.Background()
 	workspace, remote, req := singlePRWorkspace(t)
-	before, err := gitCommand(ctx, remote, "show-ref", "refs/heads/main", "refs/heads/"+req.PromotionBranch)
+	before, err := gitCommand(ctx, remote, "show-ref")
 	require.NoError(t, err)
 	plan, err := PlanPublish(ctx, workspace, &req)
 	require.NoError(t, err)
@@ -158,7 +164,29 @@ func TestSinglePRServerRefusalCannotPublishReviewBranch(t *testing.T) {
 	gitRun(t, remote, "config", "receive.hideRefs", "refs/heads/"+serviceSnapshotBranch("billing", req.Environment))
 	_, err = Publish(ctx, workspace, &PublishMutation{Request: req, PlanID: plan.ID, Carriers: plan.Carriers}, preparedPermit)
 	require.ErrorContains(t, err, "publish composition snapshots before review")
-	after, err := gitCommand(ctx, remote, "show-ref", "refs/heads/main", "refs/heads/"+req.PromotionBranch)
+	after, err := gitCommand(ctx, remote, "show-ref")
 	require.NoError(t, err)
-	require.Equal(t, before, after)
+	// Some Git servers reject the entire push. Others filter the hidden
+	// ref before applying the transaction. Only the planned shop snapshot
+	// may have been added, and only at its exact reviewed revision.
+	require.Len(t, plan.Members, 2)
+	shop := plan.Members[0]
+	require.Equal(t, "shop", shop.Module)
+	if after != before {
+		snapshot := shop.SnapshotRevision + " refs/heads/" + serviceSnapshotBranch(shop.Module, req.Environment)
+		require.ElementsMatch(t, append(strings.Split(before, "\n"), snapshot), strings.Split(after, "\n"))
+		t.Log("server retained only the planned shop snapshot alongside main")
+	}
+
+	// After the server permits both refs, a new plan must recover without
+	// deleting snapshots, force-pushing or merging the review.
+	gitRun(t, remote, "config", "--unset", "receive.hideRefs")
+	retry, err := PlanPublish(ctx, workspace, &req)
+	require.NoError(t, err)
+	require.Equal(t, plan.BaseRevision, retry.BaseRevision)
+	require.Len(t, retry.Members, 2)
+	requireCompleteReview(t, workspace, remote, req, retry)
+	if after != before {
+		gitRun(t, remote, "merge-base", "--is-ancestor", shop.SnapshotRevision, serviceSnapshotBranch(shop.Module, req.Environment))
+	}
 }

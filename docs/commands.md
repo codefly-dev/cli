@@ -1405,8 +1405,11 @@ matching CellFile. It checks dependencies against the proposed modules,
 signs each delivery document, and requests an atomic push of the snapshots.
 It verifies every remote snapshot before pushing the review branch. If a
 server accepts only some snapshots, those revisions can remain advertised
-without moving the review branch. The delivery branch stays unchanged until review
-and merge. Check the exact promotion head against your rendered CellFile
+without moving the review branch. Once the server permits all snapshots,
+rerun the publish command and review its fresh plan. Leave the accepted
+snapshot refs in place so the retry preserves their history.
+The delivery branch stays unchanged until review and merge.
+Check the exact promotion head against your rendered CellFile
 before merging. Use the existing withdrawal procedure separately for
 removals. Local self-promotion and unresolved contracts are unavailable
 in this mode.
