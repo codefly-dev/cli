@@ -119,3 +119,37 @@ func TestAmbiguousConsumerOfferIsRefused(t *testing.T) {
 	_, err := runnables.ResolveInstallation(service, delivered)
 	require.ErrorContains(t, err, "multiple offers")
 }
+
+func TestWorkflowOwnerMetadataIsNotAnInstallation(t *testing.T) {
+	service := &resources.Service{Name: "runtime-worker", WorkspaceConfigurationDependencies: []string{runnables.RunnableBindingsGroup}}
+	service.WithModule("documents")
+	b, err := corerunnable.DecodePrepared([]byte(runnablestest.Prepared(t, "apply", "")))
+	require.NoError(t, err)
+	b.ToolPublished = false
+	raw, err := corerunnable.EncodePrepared(b)
+	require.NoError(t, err)
+	owner := &basev1.ConfigurationValue{Key: "DOCUMENTS__APPLY", Value: string(raw)}
+	group := &basev1.ConfigurationInformation{Name: runnables.RunnableBindingsGroup, ConfigurationValues: []*basev1.ConfigurationValue{owner}}
+	delivered := []*basev1.Configuration{{Infos: []*basev1.ConfigurationInformation{group}}}
+	project := func() []*basev1.ConfigurationValue {
+		selected, err := runnables.PreparedConfigurationsFor(service, delivered)
+		require.NoError(t, err)
+		installed, err := runnables.ResolveInstallation(service, selected)
+		require.NoError(t, err)
+		require.Empty(t, installed.Keys)
+		require.Empty(t, installed.Tools)
+		return selected[0].Infos[0].ConfigurationValues
+	}
+	require.Len(t, project(), 1)
+	service.Name = "another"
+	require.Empty(t, project())
+	service.Name = "runtime-worker"
+	service.WithModule("other")
+	require.Empty(t, project())
+	service.WithModule("documents")
+	owner.Secret = true
+	require.Empty(t, project())
+	owner.Secret = false
+	service.WorkspaceConfigurationDependencies = nil
+	require.Empty(t, project())
+}

@@ -286,7 +286,13 @@ add no prepared key. The CLI projects only those references; Runtime still
 validates the complete installation. Malformed/unsupported documents refuse
 resolution. Key aliases follow Runtime's configuration lookup rules.
 
-This one selection limits delivered configuration, manifest authority, generated
+A service declaring `runnable-bindings` also receives public descriptors for
+its own workflow-only operations so it can verify incoming calls. The prepared
+operation must name the exact serving module and service. A sibling service
+cannot receive them through this rule. This delivery adds no agent tools,
+call grants or network reach. The owner needs no Runtime execution secrets.
+
+The caller selection limits manifest authority, generated
 envelope entries, and prepared cell/mesh reach. Module authority unions its
 installing services. Merely receiving a root `runtime-execution` group does not
 make a service install Runtime releases: that dependency must be explicit.
