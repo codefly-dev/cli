@@ -766,21 +766,12 @@ func deriveMeshEdgesFrom(
 		return nil, err
 	}
 	namespace := env.ModuleNamespace(workspace, module.Name)
-	// Behind a hop, each endpoint of this module's services admits the hop and
-	// the callers the service's own manifest names, and nothing else.
-	behindTheHop := index.hop.fronts(module.Name)
-	// The hop rule is the DEPLOYED rule, and the one environment it is lifted
-	// for is a developer's own cluster — where calling a module directly is
-	// the point. That is a DECLARED local k3d cluster (cluster.kind: k3d and a
-	// k3d-… context), never an environment whose name happens to start with
-	// "local": `local-eu`, `local-shared` and `localization` are deployed
-	// cells as far as anything but a name can tell, and omitting a field must
-	// narrow what an environment may do, never widen it. It is the same gate
-	// that decides whether a host may admit a developer identity or mount a
-	// local trust anchor (environments.DeclaresLocalK3d).
-	developerCluster := env.DeclaresLocalK3d()
+	enforceHop, strict, err := index.hopPolicy(env, module.Name)
+	if err != nil {
+		return nil, err
+	}
 	var declarers []resources.DependencyDeclarer
-	if index.hop.fronts(module.Name) && !developerCluster {
+	if enforceHop {
 		if declarers, err = moduleDeclarers(ctx, workspace, module.Name); err != nil {
 			return nil, err
 		}
@@ -819,39 +810,11 @@ func deriveMeshEdgesFrom(
 				continue
 			}
 			principal := meshPrincipal(env.Host, namespace, service.Name)
-			derived := index.sources(module.Name, service.Name, endpoint.Name)
-			var principals []string
-			if behindTheHop && !developerCluster {
-				var around []string
-				principals, around = index.hopAdmission(module.Name, service.Name, endpoint.Name, derived,
-					admittedByManifest[endpoint.Name], principal,
-					selfConsuming[unique], index.hop.reaches(module.Name, service.Name, endpoint.Name),
-					index.ownAsks(env, declarers, module.Name, service.Name, endpoint.Name))
-				if len(around) > 0 {
-					return nil, fmt.Errorf("%s/%s is published through the hop %s, so only the hop reaches it, but the composition routes %d caller(s) straight to its listener on environment %s — %s. Route the call through the hop (an environment's runnable-call-endpoint sends every prepared call there; a consumer declares no dependency on a module service), or, where the port is not an API call, admit the caller on the endpoint it serves (%s in %s, co-declared by the environment)",
-						unique, endpoint.Name, index.hop.unique(), len(around), env.Name, strings.Join(around, "; "), admittedSourcesKey, resources.ServiceConfigurationName)
-				}
-			} else {
-				for _, source := range derived {
-					principals = append(principals, source.principal)
-				}
-				// An admission is applied wherever it was declared and
-				// accepted, hop or none. It was once read for every service
-				// and APPLIED only behind a hop on a non-local environment,
-				// which made a declaration the render validated and then
-				// ignored: a module outside hop/MODULES, or one taken out of
-				// it, silently lost its admitted callers and was denied at
-				// the mesh with everything in the composition saying it was
-				// allowed. A security declaration is never validate-and-drop.
-				principals = append(principals, admittedByManifest[endpoint.Name]...)
-				// A non-serving workload of this service runs as this service
-				// and reaches this endpoint; the composition never declares
-				// it, so the render is where it enters.
-				if selfConsuming[unique] && !slices.Contains(principals, principal) {
-					principals = append(principals, principal)
-				}
-				slices.Sort(principals)
-				principals = slices.Compact(principals)
+			hopOnly := strict && index.hop.reaches(module.Name, service.Name, endpoint.Name)
+			principals, err := index.listenerPrincipals(env, declarers, module.Name, service.Name, endpoint.Name, principal,
+				admittedByManifest[endpoint.Name], selfConsuming[unique], enforceHop, hopOnly)
+			if err != nil {
+				return nil, err
 			}
 			// The cell's ingress gateway reaches exactly the endpoints the
 			// environment routes (`ingress:`): the composition decides its
@@ -884,6 +847,11 @@ func deriveMeshEdgesFrom(
 			if targetPort == 0 {
 				return nil, fmt.Errorf("mesh endpoint %s/%s has no resolved container target port", unique, endpoint.Name)
 			}
+			if hopOnly {
+				if err := checkHopPorts(service, unique, endpoint.Name, ports[unique], containerPorts[unique]); err != nil {
+					return nil, err
+				}
+			}
 			record.Edges = append(record.Edges, MeshEdge{
 				Module: module.Name, Service: service.Name, Namespace: namespace,
 				Account: workloadAccount(service.Name), Principal: principal,
@@ -908,6 +876,87 @@ func deriveMeshEdgesFrom(
 		return left.Caller < right.Caller
 	})
 	return record, nil
+}
+
+// hopPolicy decides whether the module is behind the hop and whether
+// routed listeners must exclude every other caller, even on a local cluster.
+func (index *meshComposition) hopPolicy(env *environments.Environment, module string) (enforceHop, strict bool, err error) {
+	strict = env.ServiceMesh != nil && env.ServiceMesh.RequireHopOnly
+	if strict && (index.hop == nil || index.hopPrincipal == "") {
+		return false, false, fmt.Errorf("service-mesh.require-hop-only requires a routing hop with a mesh principal")
+	}
+	// The hop rule is the DEPLOYED rule, and the one environment it is lifted
+	// for is a developer's own cluster — where calling a module directly is
+	// the point. That is a DECLARED local k3d cluster (cluster.kind: k3d and a
+	// k3d-… context), never an environment whose name happens to start with
+	// "local": `local-eu`, `local-shared` and `localization` are deployed
+	// cells as far as anything but a name can tell, and omitting a field must
+	// narrow what an environment may do, never widen it. It is the same gate
+	// that decides whether a host may admit a developer identity or mount a
+	// local trust anchor (environments.DeclaresLocalK3d).
+	return index.hop.fronts(module) && (strict || !env.DeclaresLocalK3d()), strict, nil
+}
+
+// listenerPrincipals resolves the caller set before any empty edge is omitted.
+func (index *meshComposition) listenerPrincipals(env *environments.Environment, declarers []resources.DependencyDeclarer,
+	module, service, endpoint, principal string, declared []string, selfConsuming, enforceHop, hopOnly bool) ([]string, error) {
+	unique := resources.ServiceUnique(module, service)
+	derived := index.sources(module, service, endpoint)
+	var principals []string
+	if enforceHop {
+		var around []string
+		principals, around = index.hopAdmission(module, service, endpoint, derived,
+			declared, principal,
+			selfConsuming, index.hop.reaches(module, service, endpoint),
+			index.ownAsks(env, declarers, module, service, endpoint))
+		if len(around) > 0 {
+			return nil, fmt.Errorf("%s/%s is published through the hop %s, so only the hop reaches it, but the composition routes %d caller(s) straight to its listener on environment %s — %s. Route the call through the hop (an environment's runnable-call-endpoint sends every prepared call there; a consumer declares no dependency on a module service), or, where the port is not an API call, admit the caller on the endpoint it serves (%s in %s, co-declared by the environment)",
+				unique, endpoint, index.hop.unique(), len(around), env.Name, strings.Join(around, "; "), admittedSourcesKey, resources.ServiceConfigurationName)
+		}
+	} else {
+		for _, source := range derived {
+			principals = append(principals, source.principal)
+		}
+		// An admission is applied wherever it was declared and
+		// accepted, hop or none. It was once read for every service
+		// and APPLIED only behind a hop on a non-local environment,
+		// which made a declaration the render validated and then
+		// ignored: a module outside hop/MODULES, or one taken out of
+		// it, silently lost its admitted callers and was denied at
+		// the mesh with everything in the composition saying it was
+		// allowed. A security declaration is never validate-and-drop.
+		principals = append(principals, declared...)
+		// A non-serving workload of this service runs as this service
+		// and reaches this endpoint; the composition never declares
+		// it, so the render is where it enters.
+		if selfConsuming && !slices.Contains(principals, principal) {
+			principals = append(principals, principal)
+		}
+		slices.Sort(principals)
+		principals = slices.Compact(principals)
+	}
+	if hopOnly &&
+		(len(principals) != 1 || principals[0] != index.hopPrincipal) {
+		return nil, fmt.Errorf("service-mesh.require-hop-only: %s/%s must admit only %s, got %v", unique, endpoint, index.hopPrincipal, principals)
+	}
+	return principals, nil
+}
+
+func checkHopPorts(service *resources.Service, unique, endpoint string, ports, containerPorts map[string]uint32) error {
+	// A second endpoint on the same port is indistinguishable at
+	// the Service or the workload, even if currently dormant.
+	for _, other := range service.Endpoints {
+		if other == nil || other.Name == endpoint {
+			continue
+		}
+		if ports[other.Name] == ports[endpoint] {
+			return fmt.Errorf("service-mesh.require-hop-only: %s/%s shares a service port with %s", unique, endpoint, other.Name)
+		}
+		if containerPorts[other.Name] == containerPorts[endpoint] {
+			return fmt.Errorf("service-mesh.require-hop-only: %s/%s shares a target port with %s", unique, endpoint, other.Name)
+		}
+	}
+	return nil
 }
 
 // routedAtTheEdge reports whether the environment declares an ingress route

@@ -121,6 +121,13 @@ type Release struct {
 	Version   string `yaml:"version"`
 }
 
+// HTTPPermission restricts an existing consumer to a literal method and path.
+type HTTPPermission struct {
+	Consumer string `yaml:"consumer"`
+	Method   string `yaml:"method"`
+	Path     string `yaml:"path"`
+}
+
 // Endpoint is one endpoint a serving workload's service declares. Port is the
 // CONTAINER port — where a connection lands after Service resolution, which is
 // what the mesh authorizes; ServicePort is the Service's port, used by an edge
@@ -137,6 +144,8 @@ type Endpoint struct {
 	// admits the waypoint alone on this port, and hands the service the
 	// waypoint's identity. Declared by the composition's environment.
 	Presenter bool `yaml:"presenter,omitempty"`
+	// An explicit empty list revokes all operations and must survive encoding.
+	Permissions *[]HTTPPermission `yaml:"permissions,omitempty"`
 }
 
 // Ingress is one edge route onto an endpoint: every host the environment

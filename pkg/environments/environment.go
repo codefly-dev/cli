@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/codefly-dev/cli/pkg/gitops/cellfile"
 	"github.com/codefly-dev/cli/pkg/secretgen"
 
 	modulecontract "github.com/codefly-dev/core/contracts/module"
@@ -1879,10 +1880,42 @@ func (env *Environment) EgressGroup(module, service string) *basev1.Configuratio
 // the caller (`presenter`): the cell fronts each with a waypoint, narrows the
 // destination to it, and hands the service the waypoint's identity.
 type EnvironmentCellWorkload struct {
-	Bindings      []string `yaml:"bindings,omitempty"`
-	CloudIdentity bool     `yaml:"cloud-identity,omitempty"`
-	Presenter     []string `yaml:"presenter,omitempty"`
+	Bindings      []string                             `yaml:"bindings,omitempty"`
+	CloudIdentity bool                                 `yaml:"cloud-identity,omitempty"`
+	Presenter     []string                             `yaml:"presenter,omitempty"`
+	Permissions   map[string][]cellfile.HTTPPermission `yaml:"permissions,omitempty"`
 }
+
+// A typo here could otherwise turn a restricted listener back into a port grant.
+func (w *EnvironmentCellWorkload) UnmarshalYAML(node *yaml.Node) error {
+	if err := rejectUnknownKeys(node, "cell workload", "bindings", "cloud-identity", "presenter", "permissions"); err != nil {
+		return err
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value != "permissions" {
+			continue
+		}
+		entries := node.Content[i+1]
+		if entries.Kind != yaml.MappingNode || len(entries.Content) == 0 {
+			return fmt.Errorf("permissions must name at least one presenter endpoint")
+		}
+		for j := 1; j < len(entries.Content); j += 2 {
+			list := entries.Content[j]
+			if list.Kind != yaml.SequenceNode {
+				return fmt.Errorf("permissions for %s must be a list, use [] to deny all", entries.Content[j-1].Value)
+			}
+			for _, grant := range list.Content {
+				if err := rejectUnknownKeys(grant, "HTTP permission", "consumer", "method", "path"); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	type plain EnvironmentCellWorkload
+	return node.Decode((*plain)(w))
+}
+
+var permissionPath = regexp.MustCompile(`^/([a-zA-Z0-9_~-][a-zA-Z0-9._~-]*(/[a-zA-Z0-9_~-][a-zA-Z0-9._~-]*)*)?$`)
 
 var cellBindingPattern = regexp.MustCompile(`^[a-z0-9]+(?:[_-][a-z0-9]+)*$`)
 
@@ -1897,6 +1930,22 @@ func (env *Environment) validateCell() error {
 		for _, endpoint := range workload.Presenter {
 			if !cellBindingPattern.MatchString(endpoint) {
 				return fmt.Errorf("cell %s: presenter endpoint %q is not an endpoint name", key, endpoint)
+			}
+		}
+		for endpoint, grants := range workload.Permissions {
+			if !slices.Contains(workload.Presenter, endpoint) {
+				return fmt.Errorf("cell %s: permissions require presenter endpoint %q", key, endpoint)
+			}
+			seen := make(map[cellfile.HTTPPermission]bool)
+			for _, grant := range grants {
+				if err := validateServiceIdentityKey("permission consumer", grant.Consumer); err != nil {
+					return err
+				}
+				if !slices.Contains([]string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}, grant.Method) ||
+					len(grant.Path) > 2048 || !permissionPath.MatchString(grant.Path) || seen[grant] {
+					return fmt.Errorf("cell %s: invalid or duplicate HTTP permission on %s: %+v", key, endpoint, grant)
+				}
+				seen[grant] = true
 			}
 		}
 		seen := make(map[string]struct{}, len(workload.Bindings))
@@ -1922,7 +1971,10 @@ func (env *Environment) validateCell() error {
 // entry: attaching any other Service puts its traffic behind an L7 hop it was
 // never rendered for.
 type EnvironmentServiceMesh struct {
-	Services map[string]EnvironmentMeshService `yaml:"services,omitempty"`
+	// RequireHopOnly applies deployed reachability rules even on developer
+	// clusters and forbids additional callers on hop-routed listeners.
+	RequireHopOnly bool                              `yaml:"require-hop-only,omitempty"`
+	Services       map[string]EnvironmentMeshService `yaml:"services,omitempty"`
 }
 
 // EnvironmentMeshService is what one service's Service carries for the mesh.
@@ -1934,7 +1986,7 @@ type EnvironmentMeshService struct {
 // would leave the presenter unattached and its consumers denied, with nothing
 // naming why.
 func (mesh *EnvironmentServiceMesh) UnmarshalYAML(node *yaml.Node) error {
-	if err := rejectUnknownKeys(node, "service-mesh", "services"); err != nil {
+	if err := rejectUnknownKeys(node, "service-mesh", "services", "require-hop-only"); err != nil {
 		return err
 	}
 	type plain EnvironmentServiceMesh
@@ -1959,7 +2011,7 @@ func (mesh *EnvironmentServiceMesh) Validate() error {
 	if mesh == nil {
 		return nil
 	}
-	if len(mesh.Services) == 0 {
+	if len(mesh.Services) == 0 && !mesh.RequireHopOnly {
 		return fmt.Errorf("service-mesh declares no service")
 	}
 	for key, service := range mesh.Services {
@@ -1986,6 +2038,9 @@ func (mesh *EnvironmentServiceMesh) Validate() error {
 func (env *Environment) validateServiceMesh() error {
 	if err := env.ServiceMesh.Validate(); err != nil || env.ServiceMesh == nil {
 		return err
+	}
+	if env.ServiceMesh.RequireHopOnly && env.Host == nil {
+		return fmt.Errorf("service-mesh.require-hop-only requires a host")
 	}
 	for key := range env.ServiceMesh.Services {
 		if len(env.Cell[key].Presenter) == 0 {
@@ -2017,7 +2072,8 @@ func (env *Environment) CellWorkload(module, service string) (EnvironmentCellWor
 	sort.Strings(bindings)
 	presenter := append([]string(nil), workload.Presenter...)
 	sort.Strings(presenter)
-	return EnvironmentCellWorkload{Bindings: bindings, CloudIdentity: workload.CloudIdentity, Presenter: presenter}, true
+	workload.Bindings, workload.Presenter = bindings, presenter
+	return workload, true
 }
 
 func (s *EnvironmentServiceSecrets) validateGenerators() error {
