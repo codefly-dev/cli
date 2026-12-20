@@ -640,6 +640,12 @@ func writeRestContract(ctx context.Context, module *resources.Module, endpoint *
 	}
 
 	routes := contractRoutes(rest.Groups)
+	if routes == nil {
+		routes = []composition.APIContractRoute{}
+	}
+	if err = composition.ValidateOpenAPIRoutes(rest.Openapi, routes); err != nil {
+		return nil, fmt.Errorf("endpoint %s: %w", endpoint.Name, err)
+	}
 
 	relPath, err := relativeContractPath(module, filepath.Join(canonicalDir, "openapi.json"))
 	if err != nil {

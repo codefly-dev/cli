@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/codefly-dev/core/composition"
+	"github.com/codefly-dev/core/resources"
 	"google.golang.org/genproto/googleapis/api/annotations"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -43,7 +44,23 @@ func Contract(dir string, catalog *composition.APIContractCatalog, service strin
 		}
 		return contractMethods(filepath.Join(dir, contract.Path), contract.Digest, serves)
 	case composition.APIContractKindOpenAPI:
-		methods, err = routeMethods(filepath.Join(dir, contract.Path), contract.Digest)
+		var inventory *composition.APIContractEndpoint
+		if catalog != nil {
+			for i := range catalog.Endpoints {
+				endpoint := &catalog.Endpoints[i]
+				if endpoint.Service == service && endpoint.Endpoint == contract.Endpoint {
+					if endpoint.Kind != contract.Kind || endpoint.Digest != contract.Digest {
+						return nil, nil, fmt.Errorf("stale OpenAPI contract for %s/%s", service, contract.Endpoint)
+					}
+					inventory = endpoint
+					break
+				}
+			}
+			if inventory == nil {
+				return nil, nil, fmt.Errorf("catalog is missing OpenAPI contract for %s/%s", service, contract.Endpoint)
+			}
+		}
+		methods, err = routeMethods(filepath.Join(dir, contract.Path), contract.Digest, inventory)
 		return methods, nil, err
 	}
 	return nil, nil, nil
@@ -229,7 +246,7 @@ const PolicyExtension = "x-codefly-authority-policy"
 // route "<VERB> <path>", and what it declares is its PolicyExtension. An
 // operation that declares nothing is listed with neither field set, as an
 // unmarked proto method is, so the authority refuses it by name.
-func routeMethods(path, digest string) ([]*compositionv1.MethodPolicyV1, error) {
+func routeMethods(path, digest string, inventory *composition.APIContractEndpoint) ([]*compositionv1.MethodPolicyV1, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -237,6 +254,14 @@ func routeMethods(path, digest string) ([]*compositionv1.MethodPolicyV1, error) 
 	sum := sha256.Sum256(data)
 	if got := "sha256:" + hex.EncodeToString(sum[:]); got != digest {
 		return nil, fmt.Errorf("contract %s is %s, the package names %s; run codefly generate contracts", path, got, digest)
+	}
+	if inventory != nil {
+		err = composition.ValidateOpenAPIRoutes(data, inventory.Routes)
+	} else {
+		_, err = resources.OpenAPIPathsEmpty(data)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("contract %s: %w", path, err)
 	}
 	var document struct {
 		BasePath string                                `json:"basePath"`

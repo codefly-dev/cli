@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	solutionhost "github.com/codefly-dev/authority/libraries/solutionhost/go"
+	"github.com/codefly-dev/cli/pkg/methodpolicy"
 	"github.com/codefly-dev/core/composition"
 	modulecontract "github.com/codefly-dev/core/contracts/module"
 	"github.com/codefly-dev/core/resources"
@@ -326,7 +327,7 @@ func (r *Report) checkPackage(dir string) *composition.PackageManifest {
 		return nil
 	}
 	r.ok(CodePackageMissing, fmt.Sprintf("the package publishes %s@%s", packaged.ID, packaged.Version))
-	r.checkBackendContract(packaged)
+	r.checkBackendContract(dir, packaged)
 
 	for index := range packaged.Services {
 		if packaged.Services[index].Name == PageService {
@@ -359,13 +360,26 @@ func (r *Report) checkPackage(dir string) *composition.PackageManifest {
 // refuses unless the package also declares the "contracts" artifact root,
 // which is why the remediation names both. Solutions that are actually run
 // declare them; a scaffold that was never run often declares neither.
-func (r *Report) checkBackendContract(packaged *composition.PackageManifest) {
+func (r *Report) checkBackendContract(dir string, packaged *composition.PackageManifest) {
 	for index := range packaged.Services {
 		service := &packaged.Services[index]
 		if service.Name != EntryService {
 			continue
 		}
 		if len(service.APIContracts) > 0 {
+			catalog, err := methodpolicy.LoadCatalog(dir)
+			if err == nil {
+				for i := range service.APIContracts {
+					_, _, err = methodpolicy.Contract(dir, catalog, service.Name, &service.APIContracts[i])
+					if err != nil {
+						break
+					}
+				}
+			}
+			if err != nil {
+				r.fail(CodeBackendContractMissing, fmt.Sprintf("cannot verify the published backend contract: %v", err), "regenerate the package with codefly generate contracts")
+				return
+			}
 			r.ok(CodeBackendContractMissing, "the package carries the backend's published contract")
 			return
 		}
