@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/codefly-dev/core/composition"
 )
 
 // conformingSolution writes the shape `codefly add solution` generates, so a
@@ -299,28 +301,12 @@ func TestAMissingPackageFails(t *testing.T) {
 // remote simply does not need it. That is a warning, not a failure.
 func TestPublishingTheShellWarnsRatherThanFails(t *testing.T) {
 	dir := conformingSolution(t)
-	write(t, filepath.Join(dir, "module.package.codefly.yaml"), `kind: module-package
-schema: codefly/module-package/v1
-id: northwind/quill
-version: 0.1.0
-minimum-codefly-version: ">=0.1.220 <1.0.0"
-artifact-roots:
-    - contracts
-    - services
-services:
-    - name: backend
-      endpoints: [http]
-      api-contracts:
-        - endpoint: http
-          kind: openapi
-          package: quill solution backend
-          path: contracts/api/backend/http/openapi.json
-          digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
-    - name: web
-      endpoints: [http]
-contracts:
-    composition: ">=1.0.0 <2.0.0"
-`)
+	path := filepath.Join(dir, "module.package.codefly.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, strings.Replace(string(data), "\ncontracts:", "\n    - name: web\n      endpoints: [http]\ncontracts:", 1))
 	report := Inspect("quill", dir)
 	if checkFor(t, report, CodePackagePublishesShell).Status != StatusWarn {
 		t.Fatal("publishing the shell should warn, not fail")
@@ -547,5 +533,56 @@ func TestPublishedBackendWithExplicitlyEmptyPaths(t *testing.T) {
 	report := Inspect("quill", dir)
 	if !report.Conforms() || checkFor(t, report, CodeBackendContractMissing).Status != StatusOK {
 		t.Fatalf("route-free contract rejected: %+v", report)
+	}
+}
+
+func TestDoctorVerifiesPublishedBackendBytes(t *testing.T) {
+	dir := conformingSolution(t)
+	path := filepath.Join(dir, "contracts", "api", "backend", "http", "openapi.json")
+	const prefix = `{"swagger":"2.0","info":{"title":"quill solution backend","version":"0.0.1"}`
+	const empty = prefix + `,"paths":{}}`
+	writePackagedRoutes(t, dir, empty)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	reject := func(reason string) {
+		t.Helper()
+		report := Inspect("quill", dir)
+		if report.Conforms() || checkFor(t, report, CodeBackendContractMissing).Status != StatusFail {
+			t.Fatalf("accepted %s", reason)
+		}
+	}
+	reject("absent source")
+	write(t, path, conformingRoutes)
+	reject("changed source")
+	const get = `{"/example":{"get":{}}}`
+	for _, fields := range []string{
+		`}`, `,"paths":null}`, `,"paths":[]}`, `,"paths":{`,
+		`,"paths":{},"paths":` + get + `}`, `,"paths":` + get + `,"paths":{}}`,
+		`,"paths":{},"Paths":` + get + `}`, `,"Paths":` + get + `,"paths":{}}`,
+		`,"Paths":{},"paths":` + get + `}`, `,"paths":` + get + `,"Paths":{}}`,
+	} {
+		writePackagedRoutes(t, dir, prefix+fields)
+		reject(fields)
+	}
+	// Even with matching digests, a nonempty document cannot back an empty inventory.
+	for _, doc := range []string{empty, conformingRoutes} {
+		writePackagedRoutes(t, dir, doc)
+		catalog := composition.APIContractCatalog{Schema: composition.APIContractCatalogSchema, Package: "northwind/quill", Version: "0.1.0", Endpoints: []composition.APIContractEndpoint{{
+			Service: "backend", Endpoint: "http", API: "http", Kind: composition.APIContractKindOpenAPI, Package: "quill solution backend",
+			Path: "contracts/api/backend/http/openapi.json", Digest: composition.APIContractDigest([]byte(doc)), Routes: []composition.APIContractRoute{},
+		}}}
+		data, err := catalog.CanonicalBytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, composition.APIContractCatalogFileName), string(data))
+		if doc == empty {
+			if report := Inspect("quill", dir); !report.Conforms() {
+				t.Fatalf("valid empty catalog rejected: %+v", report)
+			}
+		} else {
+			reject("populated source under empty inventory")
+		}
 	}
 }

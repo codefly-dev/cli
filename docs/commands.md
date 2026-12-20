@@ -3203,6 +3203,7 @@ Every rule is one that silently broke something. The two worth knowing:
 
 | | |
 |---|---|
+| `backend_contract_missing` | Doctor checks the published backend contract against its digest and reads the method policies. Missing files, ambiguous paths and a mismatch between empty routes and the source fail this check. |
 | `owner_aware_missing` | The authority issues a person a capability at a solution **only** when its module contract declares `owner_aware: true`, and refuses by name otherwise. Without it the solution receives no owner-selected scope and can act for nobody — and nothing fails at build time to tell you. |
 | `consumed_module_without_binding` | A module named in `api.consumes` that the contract declares no binding for. A **warning**: correct when the module is reached with the viewer's own credential (quill reaches sidekick, tracing and annotations that way), a bug when the solution calls it on a person's behalf — and the two look identical until a call is refused. |
 | `module_edge_declared` | A solution reaches every module through the **host's door** — a saas host's gateway and frontend, or the authority's hop beside the authority interface. A runtime dependency (including an omitted kind) naming another module service opens a direct path past the authority check. Core excludes build, schema, completion and external dependencies from runtime reach. |
@@ -4712,6 +4713,12 @@ endpoint's is (no agent is loaded for it: an `http` endpoint reports no API
 details). TCP and MCP endpoints have no machine-readable contract and are
 skipped. When the module has a `module.package.codefly.yaml`, its
 `services[*].api-contracts` are updated to match.
+
+For a backend that serves no application routes, publish a Swagger 2.0 or
+OpenAPI 3.0/3.1 document with `info.title`, `info.version` and explicit
+`"paths": {}`. Generation records `"routes": []` and the document digest.
+Upgrade catalog readers first. Older Core versions reject empty route lists.
+Omitting the document still leaves the backend without a published contract.
 
 An HTTP endpoint's document is how a solution backend, which serves plain HTTP,
 publishes its routes and what a call to each must hold: every operation's

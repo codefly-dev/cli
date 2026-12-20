@@ -117,20 +117,31 @@ func TestClearRunDockerAfterAgentExit(t *testing.T) {
 	}
 	abandoned := create("left")
 	neighbor := create("right")
+	// Use the image prepared by control-integration for both containers.
+	// Keep Docker diagnostics separate from the ID used for cleanup.
+	createStopped := func(options ...string) string {
+		t.Helper()
+		args := append([]string{"create", "--network", abandoned}, options...)
+		cmd := exec.Command("docker", append(args, runNetworkImage, "true")...)
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		require.NoError(t, err, "%s", stderr.String())
+		return strings.TrimSpace(string(out))
+	}
 	// Docker's network filter can miss this configuration before first start.
 	// The container belongs to another caller, so it and the bridge survive.
-	out, err := exec.Command("docker", "create", "--network", abandoned, "alpine:latest", "true").Output()
-	require.NoError(t, err)
-	stopped := strings.TrimSpace(string(out))
+	stopped := createStopped()
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", stopped).Run() })
 	scope, namespace, err := containerRecoveryLabelsFor(dir, "left")
 	require.NoError(t, err)
 	volume := fmt.Sprintf("codefly-run-data-test-%d", time.Now().UnixNano())
 	require.NoError(t, exec.Command("docker", "volume", "create", volume).Run())
 	t.Cleanup(func() { _ = exec.Command("docker", "volume", "rm", volume).Run() })
-	out, err = exec.Command("docker", "create", "--network", abandoned, "--mount", "type=volume,source="+volume+",target=/data", "--label", dockerrun.LabelCodeflyOwner+"=true", "--label", dockerrun.LabelCodeflyRecoveryScope+"="+scope, "--label", dockerrun.LabelCodeflyRecoveryNamespace+"="+namespace, "alpine:latest", "true").Output()
-	require.NoError(t, err)
-	owned := strings.TrimSpace(string(out))
+	owned := createStopped("--mount", "type=volume,source="+volume+",target=/data",
+		"--label", dockerrun.LabelCodeflyOwner+"=true",
+		"--label", dockerrun.LabelCodeflyRecoveryScope+"="+scope,
+		"--label", dockerrun.LabelCodeflyRecoveryNamespace+"="+namespace)
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", owned).Run() })
 	require.NoError(t, ClearRunDocker(t.Context(), dir, "left"))
 	require.Error(t, exec.Command("docker", "container", "inspect", owned).Run())

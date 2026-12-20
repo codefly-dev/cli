@@ -478,6 +478,49 @@ services:
 			t.Fatalf("row %s = %q, want %q (all rows %v)", method, got[method], policy, got)
 		}
 	}
+	// Retiring the last route must replace its old policy with a digest-bound
+	// document, including on the next --check.
+	empty := []byte(`{"swagger":"2.0","info":{"title":"billing backend","version":"0.0.1"},"paths":{}}`)
+	if err := os.WriteFile(filepath.Join(serviceDir, standards.OpenAPIPath), empty, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []bool{false, true} {
+		contractsCheck = check
+		if out, err := captureStdout(t, func() error { return ContractsCmd.RunE(ContractsCmd, []string{"billing"}) }); err != nil {
+			t.Fatalf("route-free generation (check=%v): %v %s", check, err, out)
+		}
+	}
+	catalog, err = composition.LoadAPIContractCatalog(moduleDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog.Endpoints) != 1 || len(catalog.Endpoints[0].Routes) != 0 || catalog.Endpoints[0].Digest != composition.APIContractDigest(empty) {
+		t.Fatalf("route-free catalog: %+v", catalog.Endpoints)
+	}
+	methods, ok, err = gitops.MethodPolicies(moduleDir)
+	if err != nil || !ok || len(methods) != 0 {
+		t.Fatalf("route-free policies: %v ok=%v err=%v", methods, ok, err)
+	}
+	contractsCheck = false
+	const prefix = `{"swagger":"2.0","info":{"title":"billing backend","version":"0.0.1"}`
+	const get = `{"/example":{"get":{}}}`
+	for _, tail := range []string{
+		`}`, `,"paths":null}`, `,"paths":[]}`, `,"paths":{`,
+		`,"paths":{},"paths":` + get + `}`, `,"paths":` + get + `,"paths":{}}`,
+		`,"paths":{},"Paths":` + get + `}`, `,"Paths":` + get + `,"paths":{}}`,
+		`,"Paths":{},"paths":` + get + `}`, `,"paths":` + get + `,"Paths":{}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(serviceDir, standards.OpenAPIPath), []byte(prefix+tail), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := captureStdout(t, func() error { return ContractsCmd.RunE(ContractsCmd, []string{"billing"}) }); err == nil {
+			t.Fatalf("generation accepted %s", tail)
+		}
+		published, err := os.ReadFile(filepath.Join(moduleDir, catalog.Endpoints[0].Path))
+		if err != nil || string(published) != string(empty) {
+			t.Fatalf("failed generation replaced the published document: %v", err)
+		}
+	}
 }
 
 // The tests below scaffold a real go-grpc service and run buf inside the
