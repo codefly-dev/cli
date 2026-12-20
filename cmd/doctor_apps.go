@@ -61,7 +61,7 @@ func doctorApps(out io.Writer, dir string, asJSON bool) error {
 			Error         string `json:"error,omitempty"`
 		}{Status: "ok", AuthoringOnly: true, AppSet: set}
 		if err != nil {
-			report.Status = "fail"
+			report.Status = checkStatusFail
 			report.Error = err.Error()
 			report.AppSet = nil
 		}
