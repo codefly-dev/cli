@@ -171,3 +171,8 @@ technique works for debugging the client code.
 ```shell
 codefly generate proto --proto ../proto --output .
 ```
+
+## Contributing changes
+
+Reuse the shared API or UI primitive and fix gaps at the owning layer.
+See [Upstream first](AGENTS.md#upstream-first) for implementation and verification.

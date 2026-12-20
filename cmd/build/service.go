@@ -2,8 +2,10 @@ package build
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/codefly-dev/cli/cmd/common"
 	"github.com/codefly-dev/cli/pkg/builder"
@@ -11,6 +13,7 @@ import (
 	"github.com/codefly-dev/cli/pkg/orchestration"
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/services"
+	"github.com/codefly-dev/core/shared"
 	"github.com/codefly-dev/core/wool"
 	"github.com/spf13/cobra"
 )
@@ -20,7 +23,10 @@ var ServiceCmd = &cobra.Command{
 	Use:   "service",
 	Short: "Build a service container image for a target environment",
 	Args:  cobra.MaximumNArgs(1),
-	RunE: func(_ *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if cmd.Flags().Changed("metadata-file") && (!push || strings.TrimSpace(metadataFile) == "") {
+			return fmt.Errorf("--metadata-file requires --push and a nonempty path")
+		}
 		ctx, done := common.NewContext()
 		defer done()
 
@@ -72,6 +78,15 @@ var ServiceCmd = &cobra.Command{
 		}
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if metadataFile != "" {
+			receipt, err := flow.OriginPushedImage()
+			if err != nil {
+				return err
+			}
+			if err = writeMetadata(ctx, metadataFile, receipt); err != nil {
+				return fmt.Errorf("write pushed image metadata: %w", err)
+			}
 		}
 		reportDigest()
 		cli.Header(1, "Work done!")
@@ -157,6 +172,15 @@ func buildService(ctx context.Context, flow *orchestration.Flow) error {
 
 }
 
+func writeMetadata(ctx context.Context, path string, receipt orchestration.PushedImage) error {
+	data, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	return shared.WriteFileAtomic(ctx, path, append(data, '\n'), 0o600)
+}
+
+var metadataFile string
 var buildCacheFlags common.BuildCacheFlags
 
 var standAlone bool
@@ -169,6 +193,7 @@ func init() {
 	buildCacheFlags.Bind(ServiceCmd)
 	ServiceCmd.Flags().BoolVar(&standAlone, "stand-alone", false, "Begin service as standalone, i.e. without its dependencies")
 	ServiceCmd.Flags().StringVar(&org, "org", "", "Image registry override (e.g. ghcr.io/myorg). Wins over the env's registry.url.")
+	ServiceCmd.Flags().StringVar(&metadataFile, "metadata-file", "", "Write the origin image and registry digest as JSON after a successful --push")
 	ServiceCmd.Flags().BoolVar(&push, "push", false, "Push the image to the repository")
 	ServiceCmd.Flags().StringVar(&envInput, "env", "local", "Environment to build for (looks up registry/cluster from workspace.codefly.yaml)")
 	ServiceCmd.Flags().StringVar(&buildxBuilder, "builder", "", "docker buildx builder to run the build on (e.g. a native amd64 buildkit) to avoid local QEMU emulation")

@@ -375,29 +375,43 @@ func TestReadinessUsesDeclaredTransportSecurity(t *testing.T) {
 	require.Equal(t, PredicateGRPCHealth, failure.Predicate)
 }
 
-func TestDeclaredHTTPHealthProbeUsesHEAD(t *testing.T) {
-	var method, path string
+func TestReadinessChecksDeclaredConnectHTTP(t *testing.T) {
+	var ready atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		method = r.Method
-		path = r.URL.Path
-		w.WriteHeader(http.StatusNoContent)
+		if r.Method != http.MethodGet || r.URL.Path != "/ready" {
+			http.NotFound(w, r)
+			return
+		}
+		if !ready.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
 	}))
 	defer server.Close()
-
-	require.NoError(t, probeHTTPStatus(context.Background(), server.URL+"/healthz"))
-	require.Equal(t, http.MethodHead, method)
-	require.Equal(t, "/healthz", path)
+	mapping := testHTTPMapping("connect", server.URL)
+	mapping.Endpoint.Api = standards.CONNECT
+	health, err := (&resources.Health{Readiness: &resources.Probe{Kind: resources.ProbeKindHTTP, Path: "/ready", Statuses: []string{"200"}}}).Proto(standards.CONNECT)
+	require.NoError(t, err)
+	mapping.Endpoint.Health = health
+	req := endpointRequirement("app/backend", mapping)
+	require.ErrorContains(t, req.probe(t.Context()), "503")
+	require.Equal(t, PredicateHTTPStatus, req.predicate)
+	ready.Store(true)
+	require.NoError(t, req.probe(t.Context()))
 }
 
 func TestReadinessDoesNotFollowRedirects(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// A redirect to a port nothing listens on: readiness judges the
-		// endpoint that was probed, never where it points.
-		http.Redirect(w, r, "http://127.0.0.1:1/elsewhere", http.StatusFound)
+		if r.URL.Path == "/healthz" {
+			http.Redirect(w, r, "/login", http.StatusFound)
+		}
 	}))
 	defer server.Close()
-
-	require.NoError(t, probeHTTPStatus(context.Background(), server.URL+"/healthz"))
+	mapping := testHTTPMapping("http", server.URL)
+	health, err := (&resources.Health{Readiness: &resources.Probe{Kind: resources.ProbeKindHTTP, Path: "/healthz", Statuses: []string{"200"}}}).Proto(standards.HTTP)
+	require.NoError(t, err)
+	mapping.Endpoint.Health = health
+	req := endpointRequirement("app/api", mapping)
+	require.ErrorContains(t, req.probe(t.Context()), "302")
 }
 
 func TestServiceReachableIgnoresEndpointNoConsumerDeclares(t *testing.T) {
@@ -604,4 +618,21 @@ func TestExcludedIdentityPolicyNeverEmitsRunning(t *testing.T) {
 	_, err = policy.Execute(t.Context(), Action{Type: RuntimeStart, Service: "app/api"})
 	require.NoError(t, err)
 	require.False(t, flow.startedRun("app/api"), "excluded root must not be reported as an agent-started process")
+}
+
+func TestReadinessHonorsExplicitGRPCTransport(t *testing.T) {
+	stack := newReadinessStack(t)
+	ctx := context.Background()
+	endpoint := stack.mappings["data/store"][0].Endpoint
+	health, err := (&resources.Health{
+		Readiness: &resources.Probe{Kind: resources.ProbeKindTransport},
+	}).Proto(standards.GRPC)
+	require.NoError(t, err)
+	endpoint.Health = health
+	stack.health.SetServingStatus("", healthv1.HealthCheckResponse_NOT_SERVING)
+	require.Nil(t, stack.flow.Readiness(ctx))
+	stack.store.Stop()
+	failure := stack.flow.Readiness(ctx)
+	require.NotNil(t, failure)
+	require.Equal(t, PredicateTransport, failure.Predicate)
 }

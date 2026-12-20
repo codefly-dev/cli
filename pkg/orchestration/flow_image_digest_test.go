@@ -16,11 +16,13 @@ type digestManager struct {
 	IManager
 	unique   string
 	digest   string
+	image    string
 	evidence []*builderv1.ImageSBOM
 }
 
-func (m *digestManager) Unique() string             { return m.unique }
-func (m *digestManager) BuilderImageDigest() string { return m.digest }
+func (m *digestManager) pushedImageReference() string { return m.image }
+func (m *digestManager) Unique() string               { return m.unique }
+func (m *digestManager) BuilderImageDigest() string   { return m.digest }
 
 func (m *digestManager) BuilderImageEvidence() []*builderv1.ImageSBOM { return m.evidence }
 
@@ -87,4 +89,33 @@ func TestOriginImageEvidenceNilWhenNothingCollected(t *testing.T) {
 
 func TestOriginImageEvidenceNilHubIsEmpty(t *testing.T) {
 	require.Nil(t, (&Flow{}).OriginImageEvidence())
+}
+
+func TestOriginPushedImage(t *testing.T) {
+	service := &resources.Service{Name: "web"}
+	service.WithModule("preview")
+	digest := "sha256:" + strings.Repeat("a", 64)
+	origin := &digestManager{unique: resources.WithUnique(service).Unique(), image: "registry/prefix/preview/web:qualified", digest: digest}
+	flow := &Flow{originService: service, hub: &Hub{managers: []IManager{
+		&digestManager{unique: "preview/dep", image: "registry/dep:v1", digest: "sha256:" + strings.Repeat("b", 64)}, origin,
+	}}}
+	got, err := flow.OriginPushedImage()
+	require.NoError(t, err)
+	require.Equal(t, PushedImage{Image: origin.image, Digest: digest}, got)
+	for _, invalid := range []string{"", "sha256:123", "log " + digest} {
+		origin.digest = invalid
+		_, err = flow.OriginPushedImage()
+		require.Error(t, err)
+	}
+	origin.digest, origin.image = digest, ""
+	_, err = flow.OriginPushedImage()
+	require.Error(t, err)
+}
+
+func TestCachedPushReportsTheVerifiedReference(t *testing.T) {
+	b := &Builder{}
+	entry := &imageCacheEntry{Pushed: true, Image: "registry.example/preview/web:qualified", Digest: "sha256:" + strings.Repeat("a", 64)}
+	b.adoptCachedImage(&builderv1.DockerBuildRecipe{Image: "mirror/preview/web:latest"}, entry, true, false)
+	require.Equal(t, entry.Image, b.pushedImage)
+	require.Equal(t, entry.Digest, b.ImageDigest())
 }

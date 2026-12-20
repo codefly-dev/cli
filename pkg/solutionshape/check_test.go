@@ -518,3 +518,34 @@ contracts:
 		t.Fatal("a package carrying no contract was accepted")
 	}
 }
+
+func TestModuleEdgeFollowsRuntimeReach(t *testing.T) {
+	for _, kind := range []string{"external", "schema", "build", "completion", "runtime", "unknown"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := conformingSolution(t)
+			path := filepath.Join(dir, "services", "backend", "service.codefly.yaml")
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := strings.Replace(string(data), "name: hop", "name: local", 1)
+			write(t, path, strings.Replace(source, "kind: external", "kind: "+kind, 1))
+			want := StatusOK
+			if kind == "runtime" || kind == "unknown" {
+				want = StatusFail
+			}
+			if got := checkFor(t, Inspect("quill", dir), CodeModuleEdgeDeclared); got.Status != want {
+				t.Fatalf("kind %s: got %s, want %s (%s)", kind, got.Status, want, got.Message)
+			}
+		})
+	}
+}
+
+func TestPublishedBackendWithExplicitlyEmptyPaths(t *testing.T) {
+	dir := conformingSolution(t)
+	writePackagedRoutes(t, dir, `{"swagger":"2.0","info":{"title":"quill solution backend","version":"0.0.1"},"paths":{}}`)
+	report := Inspect("quill", dir)
+	if !report.Conforms() || checkFor(t, report, CodeBackendContractMissing).Status != StatusOK {
+		t.Fatalf("route-free contract rejected: %+v", report)
+	}
+}

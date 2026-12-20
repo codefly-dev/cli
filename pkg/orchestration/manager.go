@@ -137,6 +137,13 @@ func (manager *Manager) BuilderDeployedSecretKeys() []string {
 	return manager.Builder.DeployedSecretKeys()
 }
 
+func (manager *Manager) pushedImageReference() string {
+	if manager.Builder == nil {
+		return ""
+	}
+	return manager.Builder.pushedImage
+}
+
 func (manager *Manager) BuilderImageDigest() string {
 	if manager.Builder == nil {
 		return ""

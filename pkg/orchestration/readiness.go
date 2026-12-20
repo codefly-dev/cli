@@ -3,15 +3,14 @@ package orchestration
 import (
 	"context"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/codefly-dev/core/architecture"
 	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
+	"github.com/codefly-dev/core/readiness"
 	"github.com/codefly-dev/core/resources"
 	"github.com/codefly-dev/core/standards"
 	"github.com/codefly-dev/core/wool"
@@ -49,7 +48,7 @@ const (
 	// readiness and is accepted as such — Health is never assumed on an
 	// arbitrary server.
 	PredicateGRPCHealth ReadinessPredicate = "grpc-health"
-	// PredicateHTTPStatus is reserved for an explicitly declared HTTP health
+	// PredicateHTTPStatus checks an explicitly declared HTTP health
 	// URL. HTTP endpoints without that declaration use PredicateTransport: an
 	// endpoint's root is an application route, not a health surface.
 	PredicateHTTPStatus ReadinessPredicate = "http-status"
@@ -61,15 +60,7 @@ const (
 	readinessTransportTimeout = 500 * time.Millisecond
 	readinessProbeTimeout     = time.Second
 	readinessProbeConcurrency = 8
-	readinessHTTPDrainLimit   = 4096
 )
-
-// readinessHTTPClient judges the endpoint that was probed, not wherever it
-// points: following a redirect would make readiness depend on a third-party
-// host, and off-host requests are not this probe's business.
-var readinessHTTPClient = &http.Client{
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-}
 
 // ReadinessFailure identifies the requirement keeping a flow from being ready:
 // the service, the endpoint (empty for service-wide requirements), the
@@ -103,7 +94,7 @@ type readinessRequirement struct {
 	endpoint  string
 	predicate ReadinessPredicate
 	address   string
-	url       string
+	httpProbe *resources.ReadinessRequirement
 	// secure is the endpoint's own `secured` declaration, not a guess from its
 	// address: core only ever writes a scheme into the address of HTTP-based
 	// APIs, so sniffing one would leave every secured gRPC endpoint probed in
@@ -332,10 +323,9 @@ func endpointConsumed(consumers []*resources.ServiceDependency, endpoint *basev1
 }
 
 // endpointRequirement turns a recorded mapping into the predicate its endpoint
-// declares. gRPC has a standard health protocol, so it gets a functional
-// health check. No equivalent health path is declared for HTTP endpoints yet:
-// probing their root would execute an application page, so HTTP and every
-// other API use transport reachability.
+// declares. gRPC defaults to Health/Check unless the producer explicitly
+// chooses transport, for example when all RPCs require a signed admission.
+// Only request an HTTP path when the endpoint declares its health contract.
 func endpointRequirement(service string, mapping *basev1.NetworkMapping) readinessRequirement {
 	requirement := readinessRequirement{service: service, endpoint: mapping.GetEndpoint().GetName()}
 	instance := reachableNetworkInstance(mapping.GetInstances())
@@ -351,8 +341,19 @@ func endpointRequirement(service string, mapping *basev1.NetworkMapping) readine
 		return requirement
 	}
 	endpoint := mapping.GetEndpoint()
-	switch endpoint.GetApi() {
-	case standards.GRPC:
+	probe, declared := resources.EndpointReadinessProbe(endpoint)
+	switch {
+	case declared && probe.GetHttp() != nil:
+		requirement.predicate = PredicateHTTPStatus
+		requirement.httpProbe = &resources.ReadinessRequirement{
+			Dependency: service, Endpoint: endpoint.GetName(), API: endpoint.GetApi(),
+			Probe: probe, Secured: resources.EndpointSecured(endpoint), Declared: true,
+		}
+	case endpoint.GetApi() == standards.GRPC:
+		if declared && probe.GetTransport() != nil {
+			requirement.predicate = PredicateTransport
+			break
+		}
 		grpc := resources.IsGRPC(context.Background(), endpoint)
 		requirement.predicate = PredicateGRPCHealth
 		requirement.secure = grpc.GetSecured()
@@ -451,9 +452,12 @@ func (requirement *readinessRequirement) probe(ctx context.Context) error {
 		defer cancel()
 		return probeGRPCHealth(probeCtx, requirement.address, requirement.secure, requirement.grpcServices)
 	case PredicateHTTPStatus:
-		probeCtx, cancel := context.WithTimeout(ctx, readinessProbeTimeout)
-		defer cancel()
-		return probeHTTPStatus(probeCtx, requirement.url)
+		// Core bounds each attempt and applies the declared schedule within the run deadline.
+		result := readiness.Check(ctx, requirement.httpProbe, readiness.Target{Address: requirement.address})
+		if result.GetOutcome() != basev1.ProbeOutcome_PROBE_OUTCOME_PASSED {
+			return fmt.Errorf("%s", result.GetMessage())
+		}
+		return nil
 	default:
 		probeCtx, cancel := context.WithTimeout(ctx, readinessTransportTimeout)
 		defer cancel()
@@ -468,27 +472,6 @@ func probeTransport(ctx context.Context, address string) error {
 		return err
 	}
 	return conn.Close()
-}
-
-func probeHTTPStatus(ctx context.Context, target string) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodHead, target, nil)
-	if err != nil {
-		return err
-	}
-	response, err := readinessHTTPClient.Do(request)
-	if err != nil {
-		return err
-	}
-	// Drain before closing so the connection returns to the pool: an undrained
-	// body would cost a fresh socket if the declared health check is retried.
-	defer func() {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, readinessHTTPDrainLimit))
-		_ = response.Body.Close()
-	}()
-	if response.StatusCode >= http.StatusInternalServerError {
-		return fmt.Errorf("server failure status %s", response.Status)
-	}
-	return nil
 }
 
 func probeGRPCHealth(ctx context.Context, address string, secure bool, services []string) error {

@@ -45,6 +45,7 @@ type Builder struct {
 	outputPropertyForSync  *BuilderSyncManager
 
 	imageDigest   string
+	pushedImage   string
 	imageBindings []*builderv1.BuildImageInput
 
 	// localRuntime builds a recipe for this machine's container engine, keeping
@@ -464,6 +465,7 @@ func (b *Builder) Plan(ctx context.Context) (*OutputProperty, error) {
 // Build executes the service's planned recipe, planning it first when the flow
 // has no plan phase.
 func (b *Builder) Build(ctx context.Context) (*OutputProperty, error) {
+	b.pushedImage = ""
 	w := wool.Get(ctx).In("Builder", wool.ThisField(b.instance))
 	w.Debug("Build")
 	if err := b.world.checkDisposableImagePolicy(); err != nil {
@@ -538,7 +540,7 @@ func (b *Builder) Build(ctx context.Context) (*OutputProperty, error) {
 			if digest, digestErr := imagedigest.Published(ctx, deployed); digestErr != nil {
 				w.Warn("built and pushed but could not resolve image digest", wool.ErrField(digestErr))
 			} else {
-				b.imageDigest = digest
+				b.pushedImage, b.imageDigest = deployed, digest
 			}
 		}
 	}

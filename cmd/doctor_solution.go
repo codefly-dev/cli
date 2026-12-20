@@ -54,7 +54,7 @@ Every rule is one that silently broke something. The two worth knowing:
                  fails at build time to tell you.
 
   module edges   A solution reaches every module through the host's door,
-                 which checks the call. A service-dependency naming a module
+                 which checks the call. A runtime dependency on a module
                  renders into a mesh allow rule straight to that module's
                  service, past the check.
 
