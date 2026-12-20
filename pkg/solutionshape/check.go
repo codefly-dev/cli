@@ -234,7 +234,7 @@ func (r *Report) checkEntryService(dir string) {
 	}
 
 	// THE MESH RULE. A solution reaches every module through the HOST'S DOOR,
-	// which checks the call. A service-dependency on anything else renders
+	// which checks the call. A runtime call to anything else renders
 	// into an allow rule straight to that module's service, past the check.
 	//
 	// There are two doors, and which one a solution uses is the composition's,
@@ -255,7 +255,14 @@ func (r *Report) checkEntryService(dir string) {
 		if dependency == nil || dependency.Module == "" {
 			continue
 		}
-		if isHostDoor(dependency.Module, dependency.Name, interfaces) {
+		if err := dependency.Kind.Validate(); err != nil {
+			offending++
+			r.fail(CodeModuleEdgeDeclared, fmt.Sprintf("cannot determine reach to %s/%s: %v", dependency.Module, dependency.Name, err), "declare a valid dependency kind")
+			continue
+		}
+		// Match Core's allow-list derivation. Reading a contract or naming an
+		// external capability does not grant permission to call the producer.
+		if !dependency.Kind.ReachesEndpoints() || isHostDoor(dependency.Module, dependency.Name, interfaces) {
 			continue
 		}
 		offending++

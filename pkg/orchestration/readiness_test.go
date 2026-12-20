@@ -605,3 +605,20 @@ func TestExcludedIdentityPolicyNeverEmitsRunning(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, flow.startedRun("app/api"), "excluded root must not be reported as an agent-started process")
 }
+
+func TestReadinessHonorsExplicitGRPCTransport(t *testing.T) {
+	stack := newReadinessStack(t)
+	ctx := context.Background()
+	endpoint := stack.mappings["data/store"][0].Endpoint
+	health, err := (&resources.Health{
+		Readiness: &resources.Probe{Kind: resources.ProbeKindTransport},
+	}).Proto(standards.GRPC)
+	require.NoError(t, err)
+	endpoint.Health = health
+	stack.health.SetServingStatus("", healthv1.HealthCheckResponse_NOT_SERVING)
+	require.Nil(t, stack.flow.Readiness(ctx))
+	stack.store.Stop()
+	failure := stack.flow.Readiness(ctx)
+	require.NotNil(t, failure)
+	require.Equal(t, PredicateTransport, failure.Predicate)
+}

@@ -332,8 +332,9 @@ func endpointConsumed(consumers []*resources.ServiceDependency, endpoint *basev1
 }
 
 // endpointRequirement turns a recorded mapping into the predicate its endpoint
-// declares. gRPC has a standard health protocol, so it gets a functional
-// health check. No equivalent health path is declared for HTTP endpoints yet:
+// declares. gRPC defaults to Health/Check unless the producer explicitly
+// chooses transport, for example when all RPCs require a signed admission.
+// No equivalent health path is declared for HTTP endpoints yet:
 // probing their root would execute an application page, so HTTP and every
 // other API use transport reachability.
 func endpointRequirement(service string, mapping *basev1.NetworkMapping) readinessRequirement {
@@ -353,6 +354,10 @@ func endpointRequirement(service string, mapping *basev1.NetworkMapping) readine
 	endpoint := mapping.GetEndpoint()
 	switch endpoint.GetApi() {
 	case standards.GRPC:
+		if probe, declared := resources.EndpointReadinessProbe(endpoint); declared && probe.GetTransport() != nil {
+			requirement.predicate = PredicateTransport
+			break
+		}
 		grpc := resources.IsGRPC(context.Background(), endpoint)
 		requirement.predicate = PredicateGRPCHealth
 		requirement.secure = grpc.GetSecured()

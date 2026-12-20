@@ -375,6 +375,12 @@ codefly run service api --readiness-timeout 10m   # Extend the startup readiness
 | `--naming-scope` | Fold a caller-chosen label into port derivation and resource names. Wins over the scope `--temporary-ports` would generate; passing it empty asks for no scope at all |
 | `--readiness-timeout` | Maximum time the flow may remain not-ready (default `5m`). On expiry the run fails and names the service, endpoint, predicate, and last probe reason that held readiness. |
 
+For gRPC, startup checks use the standard health service by default. An
+endpoint that explicitly declares `health: {readiness: {kind: transport}}`
+is checked by opening its TCP socket. This supports services that require
+signed admissions for every RPC, including health calls. A successful
+transport check alone cannot confirm the application is ready to serve.
+
 Run profiles define intentional local runtime shapes in
 `workspace.codefly.yaml`:
 
@@ -3138,7 +3144,7 @@ Every rule is one that silently broke something. The two worth knowing:
 |---|---|
 | `owner_aware_missing` | The authority issues a person a capability at a solution **only** when its module contract declares `owner_aware: true`, and refuses by name otherwise. Without it the solution receives no owner-selected scope and can act for nobody — and nothing fails at build time to tell you. |
 | `consumed_module_without_binding` | A module named in `api.consumes` that the contract declares no binding for. A **warning**: correct when the module is reached with the viewer's own credential (quill reaches sidekick, tracing and annotations that way), a bug when the solution calls it on a person's behalf — and the two look identical until a call is refused. |
-| `module_edge_declared` | A solution reaches every module through the **host's door** — a saas host's gateway and frontend, or the authority's hop beside the authority interface. A `service-dependencies` entry naming anything else renders into a mesh allow rule straight to that module's service, past the authority's check. |
+| `module_edge_declared` | A solution reaches every module through the **host's door** — a saas host's gateway and frontend, or the authority's hop beside the authority interface. A runtime dependency (including an omitted kind) naming another module service opens a direct path past the authority check. Core excludes build, schema, completion and external dependencies from runtime reach. |
 
 Exit codes: `0` every judged solution conforms (warnings allowed), `1` at least
 one check failed. `--json` prints a versioned report per module
