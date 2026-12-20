@@ -1310,6 +1310,37 @@ func (flow *Flow) SelfEndpoints(ctx context.Context) map[string]map[string]strin
 	return endpoints
 }
 
+// PushedImage identifies the registry image selected for the origin service.
+type PushedImage struct {
+	Image  string `json:"image"`
+	Digest string `json:"digest"`
+}
+
+// OriginPushedImage refuses a partial receipt, including a digest that belongs
+// to a dependency or a build with multiple output images.
+func (flow *Flow) OriginPushedImage() (PushedImage, error) {
+	if flow != nil && flow.hub != nil && flow.originService != nil {
+		origin := resources.WithUnique(flow.originService).Unique()
+		for _, manager := range flow.hub.all() {
+			if manager.Unique() != origin {
+				continue
+			}
+			source, ok := manager.(interface {
+				pushedImageReference() string
+				BuilderImageDigest() string
+			})
+			if ok {
+				receipt := PushedImage{Image: source.pushedImageReference(), Digest: source.BuilderImageDigest()}
+				if strings.TrimSpace(receipt.Image) != "" && sha256Digest.MatchString(receipt.Digest) {
+					return receipt, nil
+				}
+			}
+			break
+		}
+	}
+	return PushedImage{}, fmt.Errorf("cannot report a single pushed origin image with a registry SHA-256 digest")
+}
+
 // OriginImageDigest returns the immutable registry manifest digest of the image
 // the origin service pushed during a build, or "" when nothing was pushed. It is
 // how a targeted single-service build+push returns the digest to its caller.

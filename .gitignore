@@ -83,6 +83,7 @@ Thumbs.db
 
 # Compiled binary
 /codefly
+/bin/codefly
 
 # Local secret env files (e.g. symlink to ~/development/deus/llm.secret.env for cassette recording)
 *.secret.env

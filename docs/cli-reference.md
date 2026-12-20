@@ -908,6 +908,7 @@ Flags:
       --cache-scope string         Stable workspace and trust-domain cache scope; service, recipe and platform are added automatically
       --cache-to stringArray       Registry cache repository to publish (repeatable; omit for read-only builds)
       --env string                 Environment to build for (looks up registry/cluster from workspace.codefly.yaml) (default "local")
+      --metadata-file string       Write the origin image and registry digest as JSON after a successful --push
       --org string                 Image registry override (e.g. ghcr.io/myorg). Wins over the env's registry.url.
       --push[=true|false]          Push the image to the repository
       --rebuild[=true|false]       Build every image even when no input of it changed, instead of keeping the image already built from those inputs

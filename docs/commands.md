@@ -1010,6 +1010,15 @@ codefly build runnable word-count --output=/tmp/word-count-build --json
 
 ### `codefly build service [name]`
 
+Use `--push --metadata-file PATH` to capture the origin service’s registry
+identity. After a successful build and cleanup, the command atomically writes
+a JSON object such as `{"image":"registry.example/team/web:0.0.0","digest":"sha256:…"}`.
+The reference includes registry and tag rewrites and may identify a verified
+cached image. A missing digest or multiple output images fail the command
+even if a push succeeded. A failed run can leave an older file in place.
+Read it only after a zero exit status and pin the digest because a tag can move.
+
+
 Build a service container image via the agent's builder.
 
 ```bash

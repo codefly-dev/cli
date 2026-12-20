@@ -74,6 +74,11 @@ func (b *Builder) buildFromPlan(ctx context.Context, outputDir string, plan *bui
 		return w.NewError("build plan for %s contains no recipes", b.instance.Unique())
 	}
 	shouldPush := b.world.Push
+	// A single-image receipt cannot represent multiple recipes, even if only
+	// one of them returned a digest.
+	if len(recipes) != 1 {
+		defer func() { b.pushedImage = "" }()
+	}
 	if b.world.Mode == SnapshotMode {
 		if len(recipes) != 1 {
 			return w.NewError("snapshot build for %s emitted %d recipes; exactly one deployable image is required", b.instance.Unique(), len(recipes))
@@ -831,7 +836,7 @@ func (b *Builder) resolvePushedDigest(
 		return "", nil
 	}
 	if captureDigest {
-		b.imageDigest = digest
+		b.pushedImage, b.imageDigest = recipe.GetImage(), digest
 	}
 	b.recordPushedImage(recipe, digest)
 	return digest, nil
@@ -918,7 +923,7 @@ func (b *Builder) contextHeldStill(ctx context.Context, w *wool.Wool, recipe *bu
 func (b *Builder) adoptCachedImage(recipe *builderv1.DockerBuildRecipe, entry *imageCacheEntry, captureDigest, resolveEvidence bool) {
 	if entry.Pushed {
 		if captureDigest {
-			b.imageDigest = entry.Digest
+			b.pushedImage, b.imageDigest = entry.Image, entry.Digest
 		}
 		b.recordPushedImage(recipe, entry.Digest)
 		return

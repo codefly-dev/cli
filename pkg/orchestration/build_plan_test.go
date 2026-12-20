@@ -205,6 +205,14 @@ func TestReadPushedImageDigest(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, digest, got)
 
+	// The executed recipe already carries the push registry and any tag rewrite.
+	recipe := &builderv1.DockerBuildRecipe{Image: "registry.example/team/app:qualified"}
+	builder := &Builder{}
+	_, err = builder.resolvePushedDigest(nil, metadata, recipe, true)
+	require.NoError(t, err)
+	require.Equal(t, recipe.Image, builder.pushedImage)
+	require.Equal(t, digest, builder.ImageDigest())
+
 	bad := filepath.Join(t.TempDir(), "meta.json")
 	require.NoError(t, os.WriteFile(bad, []byte(`{"image.name":"repo/app:v1"}`), 0o644))
 	_, err = readPushedImageDigest(bad)
