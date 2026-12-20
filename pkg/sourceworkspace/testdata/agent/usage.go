@@ -11,6 +11,8 @@ import (
 	agentv1 "github.com/codefly-dev/core/generated/go/codefly/services/agent/v1"
 	codev1 "github.com/codefly-dev/core/generated/go/codefly/services/code/v1"
 	"github.com/codefly-dev/core/resources"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type usageAgent struct {
@@ -27,6 +29,12 @@ type usageCode struct {
 }
 
 func (*usageCode) Execute(_ context.Context, _ *codev1.CodeRequest) (*codev1.CodeResponse, error) {
+	switch os.Getenv("TEST_SOURCE_USAGE_CODE") {
+	case "unsupported":
+		return &codev1.CodeResponse{Failure: &basev1.Failure{Code: basev1.FailureCode_FAILURE_CODE_UNSUPPORTED_OPERATION, Message: "no semantic analyzer"}}, nil
+	case "denied":
+		return nil, status.Error(codes.PermissionDenied, "inspection denied")
+	}
 	if _, err := os.Stat(filepath.Join(os.Getenv(agents.WorkDirEnvironment), resources.ServiceConfigurationName)); err != nil {
 		return nil, err
 	}
