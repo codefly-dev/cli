@@ -380,6 +380,9 @@ endpoint that explicitly declares `health: {readiness: {kind: transport}}`
 is checked by opening its TCP socket. This supports services that require
 signed admissions for every RPC, including health calls. A successful
 transport check alone cannot confirm the application is ready to serve.
+For a declared HTTP probe, including Connect admission readiness, the CLI
+requests the declared path with GET and checks the expected status and body
+without following redirects. It leaves undeclared HTTP routes untouched.
 
 Run profiles define intentional local runtime shapes in
 `workspace.codefly.yaml`:
