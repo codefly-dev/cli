@@ -2716,9 +2716,36 @@ codefly doctor [flags]
 
 Subcommands:
 
+- [`codefly doctor apps`](#codefly-doctor-apps)
 - [`codefly doctor parity`](#codefly-doctor-parity)
 - [`codefly doctor solution`](#codefly-doctor-solution)
 - [`codefly doctor workspace`](#codefly-doctor-workspace)
+
+## `codefly doctor apps`
+
+Validate local app declarations and list each app's operations
+
+```
+Check apps/<app>/app.codefly.yaml against solution.apps.codefly.yaml
+in the specified solution root. Validate view.json in each UI directory
+and list only the operations each app declares.
+
+This read-only check is for authoring only. It grants no runtime permissions
+and deploys nothing. Missing or invalid declarations cause a nonzero exit.
+With --json, stdout contains one report with status, authoring_only and
+either the validated solution and apps or an error.
+```
+
+```
+codefly doctor apps --dir <root>
+```
+
+Flags:
+
+```
+      --dir string          Solution root containing solution.apps.codefly.yaml (required)
+      --json[=true|false]   Print the validation report as JSON
+```
 
 ## `codefly doctor parity`
 

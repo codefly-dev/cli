@@ -3114,6 +3114,55 @@ authority library's `roleplan`. A rule changes there, never in a CLI release.
 The render projects the module contract into the authority's document through
 the library's `declare` and decides nothing about it.
 
+### `codefly doctor apps --dir <root> [--json]`
+
+Check a solution's local app declarations before sharing them. Point `--dir`
+at the solution root. The check reads local files without changing them and
+requires no workspace or credentials.
+
+```bash
+codefly doctor apps --dir solutions/catalog
+codefly doctor apps --dir solutions/catalog --json
+```
+
+For example, `solutions/catalog/solution.apps.codefly.yaml` lists the
+operations each app may declare.
+
+```yaml
+schema: codefly/solution-apps/v1
+solution: catalog
+apps:
+  reader: [item.read, item.update]
+```
+
+In `apps/reader/app.codefly.yaml`, declare just the operations the app uses.
+Each operation must appear in the solution's list for that app. Wildcards
+are invalid.
+
+```yaml
+kind: app
+name: reader
+solution: catalog
+operations: [item.read]
+ui: ./ui
+```
+
+The UI directory belongs under the app. In this example,
+`apps/reader/ui/view.json` describes a single action.
+
+```json
+{"title":"Items","actions":[{"label":"Read","operation":"item.read"}]}
+```
+
+The report lists `item.read` for `reader`. Approval of `item.update` alone
+doesn't add it to the app. Missing or invalid declarations cause a nonzero
+exit. With `--json`, stdout contains one object with `authoring_only: true`,
+`status` (`ok` or `fail`) and either `solution` and `apps` or an `error`.
+
+This is an **authoring-only** check. An app belongs to one installation,
+owns no store and receives no general browser credentials. The declarations
+grant no runtime permissions. Deployment and runtime readiness are separate.
+
 ### `codefly doctor solution [module]`
 
 Judge a solution against the shape `add solution` generates, without changing
