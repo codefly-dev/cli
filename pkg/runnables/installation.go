@@ -232,6 +232,10 @@ func SelectPreparedConfigurations(delivered []*basev1.Configuration, keys Prepar
 	if keys == nil {
 		return delivered
 	}
+	return filterPrepared(delivered, func(v *basev1.ConfigurationValue) bool { return keys.Includes(v.GetKey()) })
+}
+
+func filterPrepared(delivered []*basev1.Configuration, keep func(*basev1.ConfigurationValue) bool) []*basev1.Configuration {
 	out := slices.Clone(delivered)
 	for i, conf := range out {
 		for _, info := range conf.GetInfos() {
@@ -241,7 +245,7 @@ func SelectPreparedConfigurations(delivered []*basev1.Configuration, keys Prepar
 			out[i] = proto.CloneOf(conf)
 			for _, cloned := range out[i].Infos {
 				if cloned.GetName() == RunnableBindingsGroup {
-					cloned.ConfigurationValues = slices.DeleteFunc(cloned.ConfigurationValues, func(v *basev1.ConfigurationValue) bool { return !keys.Includes(v.GetKey()) })
+					cloned.ConfigurationValues = slices.DeleteFunc(cloned.ConfigurationValues, func(v *basev1.ConfigurationValue) bool { return !keep(v) })
 				}
 			}
 			break
@@ -256,5 +260,24 @@ func PreparedConfigurationsFor(service *resources.Service, delivered []*basev1.C
 	if err != nil {
 		return nil, fmt.Errorf("service %s: %w", service.Name, err)
 	}
-	return SelectPreparedConfigurations(delivered, keys), nil
+	identity, identityErr := service.Identity()
+	if identityErr != nil || !slices.Contains(service.WorkspaceConfigurationDependencies, RunnableBindingsGroup) {
+		return SelectPreparedConfigurations(delivered, keys), nil
+	}
+	// Workflow owners verify the contract they serve. Include their own
+	// public descriptors at delivery only, never in the caller selection.
+	return filterPrepared(delivered, func(v *basev1.ConfigurationValue) bool {
+		if keys.Includes(v.GetKey()) {
+			return true
+		}
+		if v.GetSecret() || !strings.HasPrefix(v.GetKey(), BindingKey(identity.Module, "")) {
+			return false
+		}
+		b, err := DecodeUnresolvedPrepared(v.GetValue())
+		if err != nil || b.GetToolPublished() {
+			return false
+		}
+		op := b.GetOperation()
+		return op.GetModule() == identity.Module && op.GetService() == service.Name
+	}), nil
 }

@@ -308,3 +308,24 @@ func TestAPreparedBindingAddressedToTheInstallerItselfIsRequestedNotEnveloped(t 
 	require.Contains(t, string(entry), "ACME__ITEMS_CONNECT_READ")
 	require.NotContains(t, string(entry), "SHOP__API_CONNECT_LIST")
 }
+
+func TestWorkflowOwnerDoesNotAcquireCallGrants(t *testing.T) {
+	w := writeInstallerWorkspace(t, true, preparedKey+"="+preparedValue(t)+"\n")
+	service := &resources.Service{Name: "items", WorkspaceConfigurationDependencies: []string{runnables.RunnableBindingsGroup}}
+	service.WithModule("owner")
+	b, err := corerunnable.DecodePrepared([]byte(preparedValue(t)))
+	require.NoError(t, err)
+	b.ToolPublished = false
+	private, err := corerunnable.EncodePrepared(b)
+	require.NoError(t, err)
+	input := []*basev1.Configuration{{Infos: []*basev1.ConfigurationInformation{{Name: runnables.RunnableBindingsGroup, ConfigurationValues: []*basev1.ConfigurationValue{{Key: preparedKey, Value: string(private)}}}}}}
+	resolve := func(_ context.Context, s *resources.Service) ([]*basev1.Configuration, error) {
+		delivered, err := runnables.PreparedConfigurationsFor(s, input)
+		require.NoError(t, err)
+		require.Len(t, delivered[0].Infos[0].ConfigurationValues, 1)
+		return delivered, nil
+	}
+	selection, err := preparedSelection(t.Context(), w.workspace, w.env, []*resources.Service{service}, resolve)
+	require.NoError(t, err)
+	require.Empty(t, selection)
+}

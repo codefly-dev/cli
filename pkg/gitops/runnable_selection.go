@@ -32,16 +32,19 @@ func preparedSelection(ctx context.Context, workspace *resources.Workspace, env 
 		if err != nil {
 			return nil, err
 		}
-		// The resolver already selected and validated these values, including
-		// run-profile exclusions. Do not impose the original declarations again.
-		for _, conf := range delivered {
-			for _, info := range conf.GetInfos() {
-				if info.GetName() == runnables.RunnableBindingsGroup {
-					for _, value := range info.GetConfigurationValues() {
-						keys[value.GetKey()] = true
-					}
-				}
-			}
+		// An excluded group is absent even when the original service
+		// declaration and tool offers are still present.
+		if !hasDeliveredBindings(delivered) {
+			continue
+		}
+		// The serving owner also receives its workflow descriptors for
+		// verification. Only installed calls confer authority and reach.
+		installed, err := runnables.PreparedSelectionFor(service, delivered)
+		if err != nil {
+			return nil, err
+		}
+		for key := range installed {
+			keys[key] = true
 		}
 	}
 	return keys, nil
@@ -71,4 +74,15 @@ func selectionResolver(workspace *resources.Workspace, env *environments.Environ
 		}
 		return flow.WorkspaceConfigurationsFor(ctx, service)
 	}
+}
+
+func hasDeliveredBindings(delivered []*basev1.Configuration) bool {
+	for _, conf := range delivered {
+		for _, info := range conf.GetInfos() {
+			if info.GetName() == runnables.RunnableBindingsGroup && len(info.GetConfigurationValues()) > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }
