@@ -540,3 +540,12 @@ func TestModuleEdgeFollowsRuntimeReach(t *testing.T) {
 		})
 	}
 }
+
+func TestPublishedBackendWithExplicitlyEmptyPaths(t *testing.T) {
+	dir := conformingSolution(t)
+	writePackagedRoutes(t, dir, `{"swagger":"2.0","info":{"title":"quill solution backend","version":"0.0.1"},"paths":{}}`)
+	report := Inspect("quill", dir)
+	if !report.Conforms() || checkFor(t, report, CodeBackendContractMissing).Status != StatusOK {
+		t.Fatalf("route-free contract rejected: %+v", report)
+	}
+}
