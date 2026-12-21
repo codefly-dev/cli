@@ -34,7 +34,7 @@ Supply every shard report in index order, including empty shards. Provide its SH
 through a trusted job output from this run, separately from the artifact. Require
 all producer jobs to succeed. This command checks coverage, never publishes
 reusable results and cannot authenticate an untrusted producer.`,
-		Example: `  codefly ci verify-shards --plan "$PLAN" --all --shard-run "$ATTEMPT" \
+		Example: `  codefly ci verify-shards --plan "$PLAN" --all --shard-run "$GITHUB_RUN_ID" \
     --report-sha256 "$FIRST" --report-sha256 "$SECOND" one/report.json two/report.json`,
 		Args: cobra.MinimumNArgs(2),
 		RunE: options.verify,

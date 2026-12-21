@@ -46,7 +46,7 @@ func TestShardAdmission(t *testing.T) {
 	}{
 		{"without plan", func(p *Plan) { p.replay = nil }, "validated --plan"},
 		{"mixed phases", func(p *Plan) { p.replay.Invocation.Phases = []string{"test", "lint"} }, "--phase test alone"},
-		{"no attempt", func(*Plan) { runShard.run = "/" }, "--shard-run"},
+		{"no run ID", func(*Plan) { runShard.run = "/" }, "--shard-run"},
 		{"no isolation", func(*Plan) { temporaryPorts = false }, "--temporary-ports"},
 		{"disposable", func(*Plan) { disposableRuntime = true }, "--disposable"},
 		{"service overrides", func(*Plan) { runAllowServiceOverrides = true }, "service overrides"},
@@ -57,12 +57,16 @@ func TestShardAdmission(t *testing.T) {
 		{"invalid", func(*Plan) { runShardIndex = "1/2/3" }, "one-based"},
 		{"single", func(*Plan) { runShardIndex = "1/1" }, "2 to 1024"},
 		{"invalid weight", func(*Plan) { runShard.weights = []string{"a=0"} }, "--shard-weight"},
-		{"duplicate weight", func(*Plan) { runShard.weights = []string{"a=1", "a=2"} }, "--shard-weight"},
+		{"duplicate weight", func(*Plan) { runShard.weights = []string{"a=1", "a=2"} }, "duplicate --shard-weight"},
 		{"dependency", func(p *Plan) { p.replay.Tasks[0].Prerequisites = []string{"other"} }, "dependent test task"},
 		{"duplicate task", func(p *Plan) { p.replay.Tasks = append(p.replay.Tasks, p.replay.Tasks[0]) }, "duplicated"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			plan := &Plan{replay: &ReplayPlan{Invocation: ReplayInvocation{Phases: []string{ciPhaseTest}}, Tasks: []ReplayTask{{Phase: ciPhaseTest}}}}
+			plan := &Plan{replay: &ReplayPlan{
+				Selection:  &Plan{workspaceServices: []string{"a"}},
+				Invocation: ReplayInvocation{Phases: []string{ciPhaseTest}},
+				Tasks:      []ReplayTask{{Phase: ciPhaseTest}},
+			}}
 			runShardIndex, runShard, temporaryPorts, ciReuse.enabled = "1/2", shardFlags{run: "run/1"}, true, false
 			disposableRuntime, runAllowServiceOverrides, portOverrideFlags = false, false, nil
 			tc.mutate(plan)
@@ -96,7 +100,8 @@ func TestShardedReplayCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	flags := shardFlags{run: "run/1", timeout: "45m", weights: []string{"management/organization=1000"}}
+	flags := shardFlags{run: "12345", timeout: "45m", weights: []string{"management/organization=1000"}}
+	t.Setenv("GITHUB_RUN_ATTEMPT", "1")
 	paths := []string{filepath.Join(dir, "one.json"), filepath.Join(dir, "two.json")}
 	reports := exerciseTestShards(t, workspace, plan, flags)
 	if len(reports[0].Tasks) != 1 || len(reports[1].Tasks) < 2 {
@@ -117,6 +122,13 @@ func TestShardedReplayCoverage(t *testing.T) {
 		}
 	}
 	verify(t, reports, nil, "")
+	t.Run("retry within the same run", func(t *testing.T) {
+		t.Setenv("GITHUB_RUN_ATTEMPT", "2")
+		retry := exerciseTestShards(t, workspace, plan, flags)
+		verify(t, []Report{reports[0], retry[1]}, nil, "")
+		retry[1].Shard.Run = "67890"
+		verify(t, []Report{reports[0], retry[1]}, nil, "identity")
+	})
 	for _, tc := range []struct {
 		name   string
 		mutate func(*Report)
@@ -148,7 +160,7 @@ func TestShardedReplayCoverage(t *testing.T) {
 	}
 	verify(t, reports, func(v *verifyShardOptions) { v.digests = nil }, "one trusted")
 	verify(t, reports, func(v *verifyShardOptions) { v.digests[1] = v.digests[0] }, "SHA-256 mismatch")
-	verify(t, reports, func(v *verifyShardOptions) { v.flags.run = "run/2" }, "identity")
+	verify(t, reports, func(v *verifyShardOptions) { v.flags.run = "67890" }, "identity")
 	verify(t, reports, func(v *verifyShardOptions) { v.flags.weights = nil }, "identity")
 	verify(t, reports, func(v *verifyShardOptions) { v.flags.timeout = "30m" }, "--test-timeout")
 	verify(t, reports, func(v *verifyShardOptions) { v.flags.timeout = "" }, "--test-timeout")
@@ -237,7 +249,14 @@ func TestShardVerifierReplaysEmptyAndSingletonSelections(t *testing.T) {
 			dir := t.TempDir()
 			planPath := filepath.Join(dir, "plan.json")
 			writeShardJSON(t, planPath, plan.replay)
-			flags := shardFlags{run: "run/1"}
+			// A shared weight table can include services outside this selection.
+			flags := shardFlags{run: "12345", weights: []string{"management/organization=100"}}
+			typo := flags
+			typo.weights = []string{"management/organizaton=100"}
+			lane := *plan
+			if err := selectTestShard(&lane, typo, 1, 2); err == nil || !strings.Contains(err.Error(), "management/organizaton") {
+				t.Errorf("runner did not identify unknown service: %v", err)
+			}
 			if tc.count == 1 {
 				flags.timeout = "45m"
 			}
@@ -249,7 +268,7 @@ func TestShardVerifierReplaysEmptyAndSingletonSelections(t *testing.T) {
 			t.Chdir(root)
 			t.Setenv("CODEFLY_CI_BASE", "")
 			t.Setenv("CODEFLY_CI_HEAD", "")
-			args := []string{"--plan", planPath, "--changed-file", tc.path, "--shard-run", "run/1"}
+			args := []string{"--plan", planPath, "--changed-file", tc.path, "--shard-run", flags.run, "--shard-weight", flags.weights[0]}
 			if flags.timeout != "" {
 				args = append(args, "--test-timeout", flags.timeout)
 			}
@@ -262,6 +281,11 @@ func TestShardVerifierReplaysEmptyAndSingletonSelections(t *testing.T) {
 			command.SetArgs(append(args, paths...))
 			if err = command.Execute(); err != nil {
 				t.Fatal(err)
+			}
+			command = newVerifyShardsCmd()
+			command.SetArgs(append(append(slices.Clone(args), "--shard-weight", typo.weights[0]), paths...))
+			if err = command.Execute(); err == nil || !strings.Contains(err.Error(), "management/organizaton") {
+				t.Errorf("verifier did not identify unknown service: %v", err)
 			}
 			command = newVerifyShardsCmd()
 			command.SetArgs(append(args, paths[0]))

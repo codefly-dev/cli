@@ -5226,15 +5226,17 @@ test-only replay plan against the checked-out commit, its contents and the
 independently supplied change bounds. Keep the plan and downloaded reports
 outside the checkout.
 
-For example, generate one plan and pass it to two separate runners. Set
-`ATTEMPT` to a unique run and attempt ID shared across those jobs.
+For example, generate one plan and pass it to two separate runners. Use the
+same workflow run ID for all shards and the verifier. On GitHub Actions,
+use `GITHUB_RUN_ID` alone. Appending `GITHUB_RUN_ATTEMPT` would invalidate
+successful shards when you choose **Re-run failed jobs**.
 
 ```bash
 codefly ci plan --base "$BASE" --head "$HEAD" --phase test --replay --format json > "$PLAN"
 
 # Run once on each isolated runner with INDEX set to 1 or 2.
 codefly ci run --plan "$PLAN" --base "$BASE" --head "$HEAD" --phase test \
-  --test-shard "$INDEX/2" --shard-run "$ATTEMPT" --temporary-ports --test-timeout 45m \
+  --test-shard "$INDEX/2" --shard-run "$GITHUB_RUN_ID" --temporary-ports --test-timeout 45m \
   --shard-weight example/api=120 --shard-weight example/web=60
 ```
 
@@ -5245,9 +5247,15 @@ the reports and digests in shard order to the final coverage check.
 
 ```bash
 codefly ci verify-shards --plan "$PLAN" --base "$BASE" --head "$HEAD" \
-  --shard-run "$ATTEMPT" --test-timeout 45m --shard-weight example/api=120 --shard-weight example/web=60 \
+  --shard-run "$GITHUB_RUN_ID" --test-timeout 45m --shard-weight example/api=120 --shard-weight example/web=60 \
   --report-sha256 "$FIRST" --report-sha256 "$SECOND" "$REPORT_ONE" "$REPORT_TWO"
 ```
+
+On a partial retry, pair each shard's successful report with the digest
+from that same job execution. Preserve successful shards from the same
+workflow run and replace the failed shards with their successful retries.
+If the plan, inputs or toolchain changed, or a trusted report or digest
+is missing, rerun the full set.
 
 A digest protects transport only when obtained independently from a trusted
 producer. Never use reports from another run or accept a digest supplied by
@@ -5260,7 +5268,8 @@ Omitting it selects the agent default, distinct from an explicit budget.
 Choose 2 to 1024 runners. Each selected service-suite pair has weight 1
 unless given a positive integer weight, such as a recent duration in seconds.
 The CLI places heavier tasks first on the least-loaded runner, breaking ties
-by plan order and then runner index. Unselected services contribute no tasks.
+by plan order and then runner index. Both commands reject unknown service
+names. Known but unselected services may have weights and contribute no tasks.
 Even a runner assigned zero tasks must return a report. Missing, duplicate,
 altered, skipped, cancelled, reused or failed tasks fail verification. Shards
 require temporary ports, fresh execution and no local service or port overrides.

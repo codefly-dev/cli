@@ -27,8 +27,8 @@ type shardFlags struct {
 }
 
 func (flags *shardFlags) bind(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&flags.run, "shard-run", "", "Unique CI run and attempt shared by all test shards and the verifier")
-	cmd.Flags().StringArrayVar(&flags.weights, "shard-weight", nil, "Scheduling weight module/service=positive-integer (repeatable, default 1 per service)")
+	cmd.Flags().StringVar(&flags.run, "shard-run", "", "Unique workflow run ID shared by all shards and the verifier, stable across retries (GitHub Actions: GITHUB_RUN_ID)")
+	cmd.Flags().StringArrayVar(&flags.weights, "shard-weight", nil, "Scheduling weight for a known workspace service, module/service=positive-integer (repeatable, default 1 per service)")
 }
 
 var (
@@ -84,13 +84,16 @@ type testPartition struct {
 	tasks  [][]ReplayTask
 }
 
-func parseShardWeights(values []string) (map[string]int64, error) {
+func parseShardWeights(values []string, selection *Plan) (map[string]int64, error) {
 	weights := map[string]int64{}
 	for _, value := range values {
 		service, raw, _ := strings.Cut(value, "=")
 		weight, err := strconv.ParseInt(raw, 10, 32)
 		if strings.TrimSpace(service) == "" || err != nil || weight <= 0 || weights[service] != 0 {
 			return nil, fmt.Errorf("invalid or duplicate --shard-weight %q (expected service=positive-integer)", value)
+		}
+		if selection == nil || !slices.Contains(selection.workspaceServices, service) {
+			return nil, fmt.Errorf("--shard-weight names unknown workspace service %q", service)
 		}
 		weights[service] = weight
 	}
@@ -104,7 +107,7 @@ func partitionTestReplay(plan *ReplayPlan, flags shardFlags, count int) (*testPa
 	if !hasRunIdentity(flags.run) || count < 2 || count > 1024 {
 		return nil, fmt.Errorf("test shards require --shard-run and 2 to 1024 runners")
 	}
-	weights, err := parseShardWeights(flags.weights)
+	weights, err := parseShardWeights(flags.weights, plan.Selection)
 	if err != nil {
 		return nil, err
 	}

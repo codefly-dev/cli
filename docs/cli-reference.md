@@ -1173,8 +1173,8 @@ Flags:
       --reuse-trusted-reference strings        Reference whose successful results may be reused (repeatable; required with --reuse-results)
       --runtime-context string                 Runtime context for validation and tests (default "free")
       --sbom-include-dev[=true|false]          Include development/test dependencies in CI SBOMs (default true)
-      --shard-run string                       Unique CI run and attempt shared by all test shards and the verifier
-      --shard-weight stringArray               Scheduling weight module/service=positive-integer (repeatable, default 1 per service)
+      --shard-run string                       Unique workflow run ID shared by all shards and the verifier, stable across retries (GitHub Actions: GITHUB_RUN_ID)
+      --shard-weight stringArray               Scheduling weight for a known workspace service, module/service=positive-integer (repeatable, default 1 per service)
       --silent strings                         Silent services
       --suite strings                          Named test suite to run during the test phase (repeatable; default: each agent's advertised default)
       --temporary-ports[=true|false]           Allocate OS-probed ephemeral ports so this CI run's port space cannot collide with another run on the host
@@ -1238,8 +1238,8 @@ Flags:
       --plan string                 Replay a saved CI plan, validating independent selection bounds and local contents
       --report-sha256 stringArray   Expected SHA-256 from each trusted shard job in report argument order (repeatable)
       --runtime-context string      Runtime context bound by the replay plan (default "free")
-      --shard-run string            Unique CI run and attempt shared by all test shards and the verifier
-      --shard-weight stringArray    Scheduling weight module/service=positive-integer (repeatable, default 1 per service)
+      --shard-run string            Unique workflow run ID shared by all shards and the verifier, stable across retries (GitHub Actions: GITHUB_RUN_ID)
+      --shard-weight stringArray    Scheduling weight for a known workspace service, module/service=positive-integer (repeatable, default 1 per service)
       --suite strings               Named test suites bound by the replay plan
       --test-timeout string         Expected test budget shared by every shard (omit only for the agents' default)
 ```

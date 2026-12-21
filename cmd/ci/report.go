@@ -315,6 +315,7 @@ func newCIReporter(plan *Plan, command, version string, now reportClock) (*Repor
 
 func clonePlan(plan *Plan) Plan {
 	cloned := *plan
+	cloned.workspaceServices = nil
 	cloned.ChangedFiles = cloneStrings(plan.ChangedFiles)
 	cloned.Services = make([]PlannedService, len(plan.Services))
 	for index, service := range plan.Services {

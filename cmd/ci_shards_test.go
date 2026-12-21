@@ -18,7 +18,7 @@ func TestCIShardHelp(t *testing.T) {
 	if err = command.Help(); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"--plan", "--shard-run", "--shard-weight", "--report-sha256", "--test-timeout", "trusted job output"} {
+	for _, part := range []string{"--plan", "--shard-run", "--shard-weight", "--report-sha256", "--test-timeout", "trusted job output", "$GITHUB_RUN_ID", "stable across retries"} {
 		if !strings.Contains(help.String(), part) {
 			t.Errorf("help omits %q", part)
 		}

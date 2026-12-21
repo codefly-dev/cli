@@ -38,6 +38,9 @@ type Plan struct {
 	ChangedFiles    []string         `json:"changed_files"`
 	SelectionReason string           `json:"selection_reason,omitempty"`
 	Services        []PlannedService `json:"services"`
+
+	// Local inventory from the checkout, including services outside the selection.
+	workspaceServices []string
 }
 
 type PlannedService struct {
@@ -94,6 +97,10 @@ func BuildPlan(ctx context.Context, workspace *resources.Workspace, opts *PlanOp
 		Head:          strings.TrimSpace(opts.Head),
 		Services:      []PlannedService{},
 		ChangedFiles:  []string{},
+	}
+	plan.workspaceServices = make([]string, len(services))
+	for i, service := range services {
+		plan.workspaceServices[i] = service.unique
 	}
 	selected := map[string]*mutablePlanService{}
 
