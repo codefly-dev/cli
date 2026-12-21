@@ -5372,8 +5372,9 @@ A run publishing under a trusted reference needs `--reuse-run` (or
 `CODEFLY_CI_RUN`) so every success has traceable run provenance. The value must
 identify a run: one made only of separators — what
 `"$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"` collapses to wherever those variables are
-unset — does not count. Without it the run still executes and reports
-everything, and publishes nothing; `cache.status_reason` says so. A cached
+unset — does not count. Without it a run may still reuse verified results,
+but cannot publish its own. For a task that ran successfully,
+`cache.publication_reason` explains why publication was refused. A cached
 record must identify the requested service, phase and suite, and its success
 time must not be older than the configured maximum age, nor lead this run's
 clock by more than five minutes — enough for ordinary skew between a publisher
@@ -5391,13 +5392,15 @@ phase is never reused — its container images are not recorded in the report, s
 Codefly cannot restore or verify them — and the workspace `verify` phase and the
 release commands likewise keep full execution.
 
-Each task's `cache.status` reports this run's reuse outcome — `identity_only`
-when reuse is off, `ineligible`, `miss` or `hit` — with `cache.status_reason`
-explaining anything but a hit, and `cache.stored` saying whether this run
-published its own result. A reused task reports status `reused` rather than
-`passed`, and carries `cache.reuse` identifying the producing reference, run and
-revision, the matched identity, the original success time, and every restored
-artifact digest. Providers must not invent keys or infer a hit.
+Each task's `cache.status` reports `identity_only` when reuse is off, or
+`ineligible`, `miss` or `hit` when enabled. The optional `cache.lookup_reason`
+explains why a task could not reuse an earlier result. `cache.stored` records
+whether this run published a result. If publication was refused or failed,
+`cache.publication_reason` preserves that separate explanation. Older consumers
+can keep reading `cache.status_reason`, which carries the last reason recorded.
+A reused task reports status `reused` and carries `cache.reuse`
+identifying the producing reference, run and revision, the matched identity,
+the original success time, and every restored artifact digest. Providers must not invent keys or infer a hit.
 
 ---
 

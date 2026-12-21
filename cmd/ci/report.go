@@ -862,11 +862,11 @@ func (reporter *Reporter) attemptReuse(id string) bool {
 
 	decision := reuse.lookup(&identity, phase)
 	if decision.record == nil {
-		reporter.noteCacheDecision(id, decision.status, decision.reason)
+		reporter.noteCacheLookup(id, decision.status, decision.reason)
 		return false
 	}
 	if err := reuse.restore(decision.record); err != nil {
-		reporter.noteCacheDecision(id, cacheStatusMiss, err.Error())
+		reporter.noteCacheLookup(id, cacheStatusMiss, err.Error())
 		return false
 	}
 	record := decision.record
@@ -908,8 +908,8 @@ func (reporter *Reporter) publishResult(id string) {
 		return
 	}
 	if reason := reuse.publishBlockedReason(); reason != "" {
+		task.Cache.notePublicationFailure(reason)
 		reporter.mu.Unlock()
-		reporter.noteCacheDecision(id, "", reason)
 		return
 	}
 	if !reuseVerifiableOutputs(task.Phase) {
@@ -917,39 +917,38 @@ func (reporter *Reporter) publishResult(id string) {
 		return
 	}
 	if eligible, reason := task.Cache.reuseEligibility(); !eligible {
+		task.Cache.Status = cacheStatusIneligible
+		task.Cache.notePublicationFailure(reason)
 		reporter.mu.Unlock()
-		reporter.noteCacheDecision(id, cacheStatusIneligible, reason)
 		return
 	}
 	snapshot := *task
 	snapshot.Artifacts = cloneCIReportArtifacts(task.Artifacts)
 	reporter.mu.Unlock()
 
-	if err := reuse.publish(&snapshot); err != nil {
-		reporter.noteCacheDecision(id, "", "result was not published: "+err.Error())
-		return
-	}
+	err := reuse.publish(&snapshot)
 	reporter.mu.Lock()
 	defer reporter.mu.Unlock()
 	if task, found := reporter.task(id); found {
+		if err != nil {
+			task.Cache.notePublicationFailure("result was not published: " + err.Error())
+			return
+		}
 		task.Cache.Stored = true
 	}
 }
 
-// noteCacheDecision records what this run decided about the task's cache entry.
-// An empty status or reason leaves the recorded one in place, so publishing a
-// freshly executed result does not erase why its predecessor was not reusable.
-func (reporter *Reporter) noteCacheDecision(id, status, reason string) {
+func (cache *CacheIdentity) notePublicationFailure(reason string) {
+	cache.PublicationReason = reason
+	cache.StatusReason = reason
+}
+
+func (reporter *Reporter) noteCacheLookup(id, status, reason string) {
 	reporter.mu.Lock()
 	defer reporter.mu.Unlock()
-	task, ok := reporter.task(id)
-	if !ok {
-		return
-	}
-	if status != "" {
+	if task, ok := reporter.task(id); ok {
 		task.Cache.Status = status
-	}
-	if reason != "" {
+		task.Cache.LookupReason = reason
 		task.Cache.StatusReason = reason
 	}
 }

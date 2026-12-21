@@ -52,6 +52,11 @@ type CacheIdentity struct {
 	Inputs        CacheIdentityInput `json:"inputs"`
 	Limitations   []string           `json:"limitations,omitempty"`
 	Reuse         *CacheReuse        `json:"reuse,omitempty"`
+
+	// Report-only diagnostics. StatusReason retains the last reason for
+	// existing consumers. Only Inputs contributes to the identity key.
+	LookupReason      string `json:"lookup_reason,omitempty"`
+	PublicationReason string `json:"publication_reason,omitempty"`
 }
 
 // CacheReuse records which previously verified execution a reused task stands
