@@ -256,7 +256,19 @@ func (e *Engine) restoreManifest(ctx context.Context) error {
 	for _, manifest := range manifests {
 		args = append(args, manifest.Path)
 	}
-	args = append(args, e.generated...)
+	// A first release may generate a new file before staging it. Passing
+	// that path to restore aborts restoration of all the versioned files.
+	if len(e.generated) > 0 {
+		tracked, err := e.git(ctx, append([]string{"ls-files", "--cached", "--with-tree=HEAD", "-z", "--"}, e.generated...)...)
+		if err != nil {
+			return fmt.Errorf("list release paths to restore: %w", err)
+		}
+		for _, name := range strings.Split(tracked, "\x00") {
+			if name != "" {
+				args = append(args, name)
+			}
+		}
+	}
 	if _, err := e.git(ctx, args...); err != nil {
 		return fmt.Errorf("restore manifest after aborted release: %w", err)
 	}
