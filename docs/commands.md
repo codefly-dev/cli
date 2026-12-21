@@ -3132,7 +3132,38 @@ authority library's `roleplan`. A rule changes there, never in a CLI release.
 The render projects the module contract into the authority's document through
 the library's `declare` and decides nothing about it.
 
-### `codefly doctor apps --dir <root> [--json]`
+### `codefly add app <name> --operation <action> [--dir <root>]`
+
+A solution is a module with a solution manifest, a backend and a web shell.
+A solution app is a named set of operations and a view under that solution.
+`add application` creates an agent-backed workload with its own lifecycle.
+
+Create the first app with the solution, or add an app later from the
+solution root. Repeat `--operation` for each action the solution approves.
+
+```bash
+codefly add solution catalog --package-id acme/catalog --app reader --operation item.list
+codefly add app review --dir modules/catalog --operation item.read --operation item.review
+codefly doctor apps --dir modules/catalog --roles
+```
+
+Use the actual module directory for your workspace layout. Solution and app
+names start with a lowercase letter and contain up to 63 lowercase letters,
+digits and single internal hyphens. Operations have at least two such
+segments separated by dots. The CLI extends `solution.apps.codefly.yaml`
+and writes `apps/<name>/app.codefly.yaml` and `apps/<name>/ui/view.json`.
+Review the labels and operations before signing a release. Supply runtime
+bindings separately. Scaffolding creates no teams, credentials or permissions.
+
+The two role keys for the first app are `catalog.reader.user` and
+`catalog.reader.admin`. In a host with team provisioning enabled, a manager
+approving an app generation creates fresh empty teams. Team grants bind to
+team IDs within the installation. Existing teams need an explicit grant,
+even if their names match. Users still need installation access and each
+action must pass its operation and data checks. Admin alone grants no read
+access.
+
+### `codefly doctor apps --dir <root> [--roles] [--json]`
 
 Check a solution's local app declarations before sharing them. Point `--dir`
 at the solution root. The check reads local files without changing them and
@@ -3140,8 +3171,13 @@ requires no workspace or credentials.
 
 ```bash
 codefly doctor apps --dir solutions/catalog
-codefly doctor apps --dir solutions/catalog --json
+codefly doctor apps --dir solutions/catalog --roles --json
 ```
+
+With `--roles`, the report includes the derived role keys. A source-only
+app index can be checked on its own. For a solution with a module contract,
+the module name, solution principal and index must agree. `doctor solution`
+also checks the optional app index and its declarations.
 
 For example, `solutions/catalog/solution.apps.codefly.yaml` lists the
 operations each app may declare.

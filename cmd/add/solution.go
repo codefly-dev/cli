@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,20 +65,25 @@ different thing: the go agent scaffolds a service — no declared operation, no
 published policy, no page remote — and delivery refuses the result. Naming
 one is refused here, with the solution agent to use instead.
 
+Use --app with one or more --operation flags to include a first app.
+Add further apps with codefly add app. These declarations do not grant access.
+
 What this writes, and what stays yours: the module, both services, the
 solution manifest, the module contract, the package identity and the page
 declaration are written and each is read back through core's own validator.
 The COMPOSITION is not: which workspace composes this solution, which modules
 it pins and at what commits, and the configuration groups those modules need,
 are the composition's to say and are never guessed here.`,
-	Example: `  # A solution with a Go backend that calls two modules.
+	Example: `  codefly add solution notes --package-id acme/notes --app reader --operation note.list
+
+  # A solution with a Go backend that calls two modules.
   codefly add solution notes --package-id acme/notes \
       --consumes connect:documents/documents/grpc --consumes connect:assistant/chat/connect
 
   # A solution agent other than the default.
   codefly add solution forecast --package-id acme/forecast --agent solution-python`,
 	Args: cobra.ExactArgs(1),
-	RunE: func(_ *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		cli.Init()
 		defer services.ClearAgents()
 
@@ -87,7 +93,7 @@ are the composition's to say and are never guessed here.`,
 		ctx, stop := common.SignalContext(ctx)
 		defer stop()
 
-		if err := addSolution(ctx, args[0]); err != nil {
+		if err := addSolution(ctx, cmd.OutOrStdout(), args[0]); err != nil {
 			return fmt.Errorf("cannot add solution: %w", err)
 		}
 		return ctx.Err()
@@ -112,9 +118,12 @@ var (
 // input — the consumed bindings, a document the schema refuses — is rendered
 // and validated BEFORE the first write, so a mistyped flag leaves no
 // half-built module behind.
-func addSolution(ctx context.Context, name string) (result error) {
+func addSolution(ctx context.Context, out io.Writer, name string) (result error) {
 	w := wool.Get(ctx).In("cmd.add.solution")
 
+	if err := initialApp.preflight(name); err != nil {
+		return err
+	}
 	documents, err := solutionDocuments(ctx, name)
 	if err != nil {
 		return err
@@ -247,6 +256,12 @@ func addSolution(ctx context.Context, name string) (result error) {
 		return fmt.Errorf("the generated %s is not readable by core: %w", solutionrun.FrontendFileName, err)
 	}
 
+	if initialApp.name != "" {
+		if err := scaffoldApp(mod.Dir(), name, initialApp); err != nil {
+			return err
+		}
+	}
+
 	// 7. The backend's published contract, and its entry in the package.
 	//
 	// The authority derives the method policy of every route from it, so a
@@ -267,6 +282,9 @@ func addSolution(ctx context.Context, name string) (result error) {
 
 	cli.Header(1, "Solution <%s> scaffolded: %s (entry) and %s (the page's shell).", name, solutionEntryService, solutionPageService)
 	reportNextSteps(name)
+	if initialApp.name != "" {
+		return reportApp(out, name, initialApp)
+	}
 	return nil
 }
 
@@ -469,13 +487,22 @@ func reportNextSteps(name string) {
 	cli.Info("  3. Pin every composed module at a DEFAULT-BRANCH commit. A PR head dies on squash-merge.")
 	cli.Info("  4. Add a binding to %s per module call made ON A PERSON'S BEHALF. A call the", modulecontract.FileName)
 	cli.Info("     authority holds to a person IN PERSON takes no binding: the page makes it, as the person.")
+	if initialApp.name != "" {
+		cli.Info("  Review apps/%s/ui/view.json and run codefly doctor apps --dir . --roles from the solution root.", initialApp.name)
+	} else {
+		cli.Info("  To add a solution app later, run codefly add app <name> --operation <operation> from the solution root.")
+	}
 	cli.Info("  Running it locally: do not pass --temporary-ports — it breaks ${endpoint:...} for")
 	cli.Info("  anything resolved before init. Exclude any converter service whose local run needs an")
 	cli.Info("  image the CLI does not pass (codefly-dev/cli#932).")
 	cli.Info("  The solution is <%s> to the composition, and %s to whoever publishes it.", name, solutionPackageID)
 }
 
+var initialApp appOptions
+
 func init() {
+	SolutionCmd.Flags().StringVar(&initialApp.name, "app", "", "First solution app name (requires --operation)")
+	initialApp.flags(SolutionCmd)
 	SolutionCmd.Flags().StringVar(&solutionPackageID, "package-id", "", "The <owner>/<name> identity the solution is published under. Required; nothing here can derive who publishes it")
 	SolutionCmd.Flags().StringVar(&solutionAuthorityVersion, "authority-version", "", "Commit of codefly-dev/authority the local composition pins (default: its current default-branch head, resolved here). Must be a commit the DEFAULT BRANCH holds: a PR head reads the same and dies on squash-merge")
 	SolutionCmd.Flags().StringVar(&solutionAgentInput, "agent", "", "Agent that scaffolds the backend (default: "+solutionEntryAgent+"). Must be a SOLUTION agent; naming the service agent of a language is refused, with the one to use instead")

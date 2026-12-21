@@ -55,6 +55,7 @@ const (
 // renamed or reused for a different meaning — it is retired and a new one
 // added.
 const (
+	CodeSolutionApps            = "invalid_solution_apps"
 	CodeNotASolution            = "not_a_solution"
 	CodeManifestUnreadable      = "solution_manifest_unreadable"
 	CodeConsumedAPIUnnamed      = "consumed_api_unnamed"
@@ -131,6 +132,15 @@ func Inspect(moduleName, dir string) *Report {
 	module := report.checkModule(dir)
 	report.checkEntryService(dir)
 	report.checkContract(dir, consumed)
+	apps, appsErr := manifest.LoadApps(dir)
+	if appsErr == nil && apps != nil {
+		appsErr = CheckAppOwner(dir, apps.Solution)
+	}
+	if appsErr != nil {
+		report.fail(CodeSolutionApps, appsErr.Error(), "run codefly doctor apps --roles --dir on the solution root and correct the declarations")
+	} else if apps != nil {
+		report.ok(CodeSolutionApps, fmt.Sprintf("%d apps belong to %s", len(apps.Apps), apps.Solution))
+	}
 	report.checkPackage(dir)
 	report.checkFrontend(dir)
 	if module != nil {
