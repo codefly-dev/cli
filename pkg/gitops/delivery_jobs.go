@@ -82,14 +82,10 @@ const (
 	// binary embeds codefly/core v0.19.30 and authority-core 00d983d2 (read
 	// back from its build info).
 	//
-	// That binary decodes the module manifest this CLI renders strictly, so
-	// its core must be at least the manifest's wire floor
-	// (pairedManifestFloor), never the CLI's own core: the integration test
-	// TestThePairedDeliveryImageDecodesWhatThisCLIRenders reads the core out
-	// of the pinned image and fails when it is older than the floor, and the
-	// floor moves only when the manifest's fields do
-	// (TestTheModuleManifestWireIsFrozenAtTheFloor). A core or authority
-	// library release that leaves the manifest alone moves neither.
+	// This legacy image predates solutionhost. Keep measured and app
+	// manifests disabled until both Linux binaries meet the Core and
+	// solutionhost floors in TestThePairedDeliveryImageDecodesWhatThisCLIRenders.
+	// Publish and pin a compatible image before updating the wire golden.
 	//
 	// It is a SEPARATE pin because deliveryImage's /bin/codefly cannot execute:
 	// at 0.0.4 the cross-compiled binary was dynamically linked against glibc

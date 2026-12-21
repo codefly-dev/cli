@@ -13,10 +13,10 @@ require (
 	github.com/briandowns/spinner v1.23.2
 	github.com/codefly-dev/authority/libraries/authority-client/go v0.4.0
 	github.com/codefly-dev/authority/libraries/authority-core/go v0.3.0
-	github.com/codefly-dev/authority/libraries/delivery/go v0.0.0-20261129221315-a99d7c853884
+	github.com/codefly-dev/authority/libraries/delivery/go v0.1.0
 	github.com/codefly-dev/authority/libraries/fixture-composition/go v0.1.0
 	github.com/codefly-dev/authority/libraries/hop/go v0.4.0
-	github.com/codefly-dev/authority/libraries/solutionhost/go v0.0.0-20261129221315-a99d7c853884
+	github.com/codefly-dev/authority/libraries/solutionhost/go v0.4.0
 	github.com/codefly-dev/core v0.22.1-0.20261220035612-b15f466f600e
 	github.com/codefly-dev/golor v0.1.3
 	github.com/codefly-dev/llm v0.1.7

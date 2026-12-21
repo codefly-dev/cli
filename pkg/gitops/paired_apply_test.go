@@ -285,3 +285,47 @@ func TestTheCredentialIsNeverReported(t *testing.T) {
 	require.Contains(t, log.String(), "delivered one.json")
 	require.NotContains(t, log.String(), "super-secret-token")
 }
+
+// Exercise the reader with fixed canonical bytes from solutionhost v0.4.0.
+// Generating the input from this CLI's manifest type would hide an old reader.
+func TestPairedRunnerPreservesSourceCounts(t *testing.T) {
+	const prefix = `{"alias":"files","binding":"acme.local.files","generation":3,"host":{"coordinate":"acme/local/dev","domain":"acme"},"kind":"module","release":{"name":"files","publisher":"acme","version":"1.0.0"},"schema":"codefly/module-manifest/v1",`
+	const suffix = `"workloads":[{"container":"backend","service":"backend"}]}`
+	const measured = `"source_stats":{"languages":[{"generated":9,"handwritten":123,"language":"go","tests":15}],"schema":"codefly/source-stats/v1"},`
+	for _, tc := range []struct {
+		name, section, refusal string
+	}{
+		{"legacy", "", ""},
+		{"measured", measured, ""},
+		{"invalid counts", strings.Replace(measured, "123", "-1", 1), "nonnegative decimal handwritten count"},
+		{"unknown field", `"unexpected":true,`, "unexpected"},
+		{"unknown stats field", strings.Replace(measured, `"generated":9`, `"extra":true,"generated":9`, 1), "extra"},
+		{"noncanonical", strings.Replace(measured, `"generated":9`, `"generated": 9`, 1), "canonical"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			payload := []byte(prefix + tc.section + suffix)
+			envelope, err := solutionhost.SignEnvelope(payload, nativeSigner(t))
+			require.NoError(t, err)
+			carrier := &compositionv1.SignedManifestV1{Document: payload, Envelope: envelope}
+			data, err := protojson.Marshal(&compositionv1.ApplyManifestRequest{Carrier: carrier})
+			require.NoError(t, err)
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "files.json"), data, 0o600))
+
+			host := &applyHost{}
+			sender := &PairedApply{Client: applyHostClient(t, host), Credential: func() (string, error) { return "token", nil }, Sleep: noPause}
+			receipts, err := sender.Apply(t.Context(), dir)
+			if tc.refusal != "" {
+				require.ErrorContains(t, err, "files.json")
+				require.ErrorContains(t, err, tc.refusal)
+				require.Empty(t, host.seen)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, receipts, 1)
+			require.True(t, receipts[0].Accepted)
+			require.Len(t, host.seen, 1)
+			require.True(t, proto.Equal(carrier, host.seen[0].GetCarrier()))
+		})
+	}
+}

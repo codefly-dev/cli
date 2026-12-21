@@ -20,26 +20,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// pairedManifestFloor is the oldest core whose module manifest decoder reads
-// every manifest this CLI renders. The paired delivery image decodes the
-// signed manifest strictly (solutionhost.ManifestFromVerified: strict decode,
-// Validate, and its canonical bytes compared with the signed ones), so its
-// core must be at least this one
-// (TestThePairedDeliveryImageDecodesWhatThisCLIRenders). It is the manifest's
-// WIRE, not the CLI's core: a core release that leaves the manifest alone — an
-// authorization rule, a render moved to the authority library — moves neither
-// this floor nor the image. Raise it, and publish a companion built from a
-// core at least this one, exactly when TestTheModuleManifestWireIsFrozenAtTheFloor
-// fails.
-const pairedManifestFloor = "v0.19.30"
+// Core still supplies the closed module vocabulary. The strict manifest
+// decoder now lives in solutionhost. Check both dependencies in the image,
+// since newer Core alone says nothing about source_stats support.
+const (
+	pairedCoreFloor     = "v0.19.30"
+	pairedManifestFloor = "v0.4.0"
+)
 
 // updateWire writes the golden again, only together with raising
 // pairedManifestFloor and publishing a companion.
-var updateWire = flag.Bool("update-wire", false, "write testdata/paired-manifest-wire.golden from this core")
+var updateWire = flag.Bool("update-wire", false, "write testdata/paired-manifest-wire.golden from this reader")
 
 // The module manifest's wire is frozen at pairedManifestFloor in
 // testdata/paired-manifest-wire.golden, in the three ways a paired image on an
-// older core refuses what a newer one renders:
+// older reader refuses what a newer one renders:
 //
 //   - its fields, each with its whole JSON tag (a field added, renamed or
 //     dropped is "field … not found"; an omitempty added or removed changes
@@ -50,7 +45,7 @@ var updateWire = flag.Bool("update-wire", false, "write testdata/paired-manifest
 //   - the canonical bytes of one manifest exercising every section
 //     (normalisation, ordering, any encoding change).
 //
-// When it fails: raise pairedManifestFloor to the core that changed it,
+// When it fails: raise pairedManifestFloor to the solutionhost that changed it,
 // publish a codefly companion from this checkout, pin its digest as
 // pairedDeliveryImage, and write the golden again.
 func TestTheModuleManifestWireIsFrozenAtTheFloor(t *testing.T) {
@@ -73,7 +68,7 @@ func TestTheModuleManifestWireIsFrozenAtTheFloor(t *testing.T) {
 	want, err := os.ReadFile(golden)
 	require.NoError(t, err)
 	require.Equal(t, string(want), got,
-		"the module manifest wire moved since %s: a paired image on that core refuses it. Raise pairedManifestFloor, publish a codefly companion, pin it as pairedDeliveryImage, and update the golden", pairedManifestFloor)
+		"the module manifest wire moved for solutionhost %s: verify the paired image can decode it. Raise pairedManifestFloor, publish a codefly companion, pin it as pairedDeliveryImage, and update the golden", pairedManifestFloor)
 }
 
 // wireManifest is a manifest with every section the CLI renders filled:

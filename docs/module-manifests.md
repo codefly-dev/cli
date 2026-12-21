@@ -154,6 +154,12 @@ this record has unknown counts.
 
 Displaying these measurements in the host also requires a compatible signed
 manifest writer, delivery image and reader. This package record grants no access.
+The delivery runner reads signed source counts with `solutionhost/go` v0.4.0
+or later. A Core version alone cannot establish compatibility. Before sending
+counts, verify the pinned companion on both Linux architectures with
+`go test -tags integration ./pkg/gitops -run '^TestThePairedDeliveryImageDecodesWhatThisCLIRenders$'`.
+Keep the writer off until the companion digest, paired cell files and host
+reader have been updated and qualified together.
 
 ## Declaring the host
 

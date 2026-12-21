@@ -23,34 +23,22 @@ import (
 )
 
 const (
-	// coreModule is the module whose types the paired runner decodes a
-	// module manifest into.
-	coreModule = "github.com/codefly-dev/core"
+	coreModule         = "github.com/codefly-dev/core"
+	solutionHostModule = "github.com/codefly-dev/authority/libraries/solutionhost/go"
 	// companionBinary is where the codefly companion bakes the CLI.
 	companionBinary = "bin/codefly"
 )
 
-// The paired delivery Job runs the codefly baked into pairedDeliveryImage, and
-// that binary decodes the module manifest this CLI renders STRICTLY: a field
-// its core does not know fails the Job with "field … not found", which is how
-// a manifest carrying authority.source_governance failed on a cell whose image
-// embedded core v0.19.17 under a CLI built with v0.19.27. Nothing else ties the
-// two: the image is pinned by digest here and go.mod moves on its own. So this
-// reads the core version out of the binary in every platform of the pinned
-// index — the bytes a cell runs, not a record of them — and fails when it is
-// older than the manifest's wire floor (pairedManifestFloor), which moves only
-// when the manifest's fields do (TestTheModuleManifestWireIsFrozenAtTheFloor).
-// It is never held to the CLI's own core: a core release that leaves the
-// manifest alone, an authorization rule above all, rebuilds no companion.
+// Inspect each published binary. Before the reader moved to solutionhost,
+// Core alone determined which signed manifest fields the image understood.
 func TestThePairedDeliveryImageDecodesWhatThisCLIRenders(t *testing.T) {
-	want := pairedManifestFloor
 	repository, digest, found := strings.Cut(pairedDeliveryImage, "@")
 	require.True(t, found, "pairedDeliveryImage %q is not pinned by digest", pairedDeliveryImage)
 	repo, err := remote.NewRepository(repository)
 	require.NoError(t, err)
 
 	index := fetchJSON[ocispec.Index](t, repo, digest)
-	measured := map[string]string{}
+	var architectures []string
 	for _, manifest := range index.Manifests {
 		// buildx adds attestation manifests with an unknown platform.
 		if manifest.Platform == nil || manifest.Platform.OS != "linux" {
@@ -58,29 +46,23 @@ func TestThePairedDeliveryImageDecodesWhatThisCLIRenders(t *testing.T) {
 		}
 		info := companionBuildInfo(t, repo, manifest)
 		require.Equal(t, "github.com/codefly-dev/cli", info.Path, "%s %s does not bake the codefly CLI", pairedDeliveryImage, manifest.Platform.Architecture)
-		measured[manifest.Platform.Architecture] = dependencyVersion(t, info, coreModule)
+		arch := manifest.Platform.Architecture
+		architectures = append(architectures, arch)
+		t.Run(arch, func(t *testing.T) {
+			for path, floor := range map[string]string{coreModule: pairedCoreFloor, solutionHostModule: pairedManifestFloor} {
+				got := dependencyVersion(t, info, path)
+				require.GreaterOrEqual(t, semver.Compare(got, floor), 0,
+					"%s linux/%s embeds %s %s, need at least %s. Publish a compatible companion and pin its index digest", pairedDeliveryImage, arch, path, got, floor)
+			}
+		})
 	}
-	require.ElementsMatch(t, []string{archAMD64, archARM64}, keys(measured), "a delivery Job lands on either architecture")
-	for arch, got := range measured {
-		require.GreaterOrEqual(t, semver.Compare(got, want), 0,
-			"the codefly in %s (linux/%s) embeds %s %s, older than %s, the oldest core that decodes the manifest this CLI renders (pairedManifestFloor): "+
-				"publish a codefly companion from this checkout (core docs/runbooks/publish-companions.md) and pin its index digest as pairedDeliveryImage",
-			pairedDeliveryImage, arch, coreModule, got, want)
-	}
+	require.ElementsMatch(t, []string{archAMD64, archARM64}, architectures, "a delivery Job lands on either architecture")
 }
 
 const (
 	archAMD64 = "amd64"
 	archARM64 = "arm64"
 )
-
-func keys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
-}
 
 func dependencyVersion(t *testing.T, info *debug.BuildInfo, path string) string {
 	t.Helper()
@@ -89,6 +71,7 @@ func dependencyVersion(t *testing.T, info *debug.BuildInfo, path string) string 
 			continue
 		}
 		if dep.Replace != nil {
+			require.Equal(t, path, dep.Replace.Path, "cannot establish the reader version from a different module")
 			dep = dep.Replace
 		}
 		require.True(t, semver.IsValid(dep.Version), "%s is built with %s at %q, which is not a version", info.Path, path, dep.Version)
