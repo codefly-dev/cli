@@ -105,6 +105,7 @@ codefly add <subcommand>
 
 Subcommands:
 
+- [`codefly add app`](#codefly-add-app)
 - [`codefly add application`](#codefly-add-application)
 - [`codefly add application-dependency`](#codefly-add-application-dependency)
 - [`codefly add dependency`](#codefly-add-dependency)
@@ -115,6 +116,28 @@ Subcommands:
 - [`codefly add runnable`](#codefly-add-runnable)
 - [`codefly add service`](#codefly-add-service)
 - [`codefly add solution`](#codefly-add-solution)
+
+## `codefly add app`
+
+Add an app to an existing solution and show its team roles
+
+```
+Add one declarative app to a solution. Use a lower-case hyphenated name
+and one --operation per approved action. Review the generated labels in
+apps/<name>/ui/view.json. Runtime bindings and team assignments require
+separate approval. For an agent-backed workload use add application.
+```
+
+```
+codefly add app <name>
+```
+
+Flags:
+
+```
+      --dir string              Solution root with its solution manifest and module contract (default ".")
+      --operation stringArray   Approved operation for this app, e.g. item.list (repeatable)
+```
 
 ## `codefly add application`
 
@@ -384,6 +407,9 @@ different thing: the go agent scaffolds a service — no declared operation, no
 published policy, no page remote — and delivery refuses the result. Naming
 one is refused here, with the solution agent to use instead.
 
+Use --app with one or more --operation flags to include a first app.
+Add further apps with codefly add app. These declarations do not grant access.
+
 What this writes, and what stays yours: the module, both services, the
 solution manifest, the module contract, the package identity and the page
 declaration are written and each is read back through core's own validator.
@@ -400,12 +426,14 @@ Flags:
 
 ```
       --agent string                     Agent that scaffolds the backend (default: solution-go). Must be a SOLUTION agent; naming the service agent of a language is refused, with the one to use instead
+      --app string                       First solution app name (requires --operation)
       --authority-interface string       The authority interface the backend requires, as <publisher>/<name>@<range> (default "codefly.dev/authority@>=0.2.0 <0.4.0")
       --authority-version string         Commit of codefly-dev/authority the local composition pins (default: its current default-branch head, resolved here). Must be a commit the DEFAULT BRANCH holds: a PR head reads the same and dies on squash-merge
       --consumes stringArray             A module this solution calls, as [<id>=]<protocol>:<module>/<service>/<endpoint>. Repeatable. Route names only — authority is declared once, in the module contract
       --description string               Short description written to module.codefly.yaml
       --executor string                  A codefly:solution executor to name in the solution manifest. Omitted by default: core specifies no executor protocol and none is published (codefly-dev/cli#1215)
       --minimum-codefly-version string   The Codefly range the package declares (default: the running release, open to the end of its major). Required when scaffolding with a build from source, which reports no release version
+      --operation stringArray            Approved operation for this app, e.g. item.list (repeatable)
       --order int                        The page's order in the host's shell (default 50)
       --package-id string                The <owner>/<name> identity the solution is published under. Required; nothing here can derive who publishes it
       --title string                     The page's title in the host's shell (default: the module name, capitalised)
@@ -2729,7 +2757,9 @@ Validate local app declarations and list each app's operations
 ```
 Check apps/<app>/app.codefly.yaml against solution.apps.codefly.yaml
 in the specified solution root. Validate view.json in each UI directory
-and list only the operations each app declares.
+and list only the operations each app declares. When a module contract
+is present, verify the solution identity against the module and contract.
+Use --roles to preview the user and admin role keys for each app.
 
 This read-only check is for authoring only. It grants no runtime permissions
 and deploys nothing. Missing or invalid declarations cause a nonzero exit.
@@ -2744,8 +2774,9 @@ codefly doctor apps --dir <root>
 Flags:
 
 ```
-      --dir string          Solution root containing solution.apps.codefly.yaml (required)
-      --json[=true|false]   Print the validation report as JSON
+      --dir string           Solution root containing solution.apps.codefly.yaml (required)
+      --json[=true|false]    Print the validation report as JSON
+      --roles[=true|false]   Include the app role keys for team access
 ```
 
 ## `codefly doctor parity`

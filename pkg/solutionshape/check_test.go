@@ -586,3 +586,23 @@ func TestDoctorVerifiesPublishedBackendBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestSolutionAppsRespectModuleIdentity(t *testing.T) {
+	dir := conformingSolution(t)
+	path := filepath.Join(dir, "module.contract.codefly.yaml")
+	contract, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, string(contract)+"installation_role: solution\n")
+	write(t, filepath.Join(dir, "apps", "reader", "ui", "view.json"), `{"title":"List","actions":[{"operation":"item.list","label":"List"}]}`)
+	for _, name := range []string{"quill", "different"} {
+		write(t, filepath.Join(dir, "solution.apps.codefly.yaml"), "schema: codefly/solution-apps/v1\nsolution: "+name+"\napps:\n  reader: [item.list]\n")
+		write(t, filepath.Join(dir, "apps", "reader", "app.codefly.yaml"), "kind: app\nname: reader\nsolution: "+name+"\noperations: [item.list]\nui: ./ui\n")
+		report := Inspect("quill", dir)
+		check := checkFor(t, report, CodeSolutionApps)
+		if (name == "quill") != (check.Status == StatusOK) {
+			t.Errorf("owner %q: %+v", name, check)
+		}
+	}
+}

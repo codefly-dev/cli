@@ -79,6 +79,16 @@ ui: ./ui
 			{"kind":"app","name":"reader","solution":"catalog","operations":["item.read"],"ui":"./ui"}
 		]
 	}`, out)
+	out, err = runDoctorApps("--dir", root, "--roles")
+	require.NoError(t, err)
+	require.Contains(t, out, "catalog.editor.user, catalog.editor.admin, catalog.reader.user, catalog.reader.admin")
+	out, err = runDoctorApps("--dir", root, "--roles", "--json")
+	require.NoError(t, err)
+	var report struct {
+		Roles []string `json:"roles"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &report))
+	require.Equal(t, []string{"catalog.editor.user", "catalog.editor.admin", "catalog.reader.user", "catalog.reader.admin"}, report.Roles)
 	require.Equal(t, before, snapshotTree(t, root))
 
 	writeFileUnder(t, root, "solution.apps.codefly.yaml", `schema: codefly/solution-apps/v1
