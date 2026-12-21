@@ -5251,11 +5251,16 @@ codefly ci verify-shards --plan "$PLAN" --base "$BASE" --head "$HEAD" \
   --report-sha256 "$FIRST" --report-sha256 "$SECOND" "$REPORT_ONE" "$REPORT_TWO"
 ```
 
-On a partial retry, pair each shard's successful report with the digest
-from that same job execution. Preserve successful shards from the same
-workflow run and replace the failed shards with their successful retries.
-If the plan, inputs or toolchain changed, or a trusted report or digest
-is missing, rerun the full set.
+On GitHub Actions, include the shard index and attempt in the **artifact
+name**. Pass each upload's artifact ID alongside the SHA-256 of the report
+file through trusted job outputs. Download by that ID. A name shared by
+multiple attempts can resolve to a failed attempt's upload even after a
+successful retry.
+
+On a partial retry, retain each successful shard's original artifact ID
+and digest. Replace both values for each retried shard using the successful
+job's outputs. Keep the same `--shard-run` for the whole set. If the plan,
+inputs or toolchain changed, or trusted evidence is missing, rerun the full set.
 
 A digest protects transport only when obtained independently from a trusted
 producer. Never use reports from another run or accept a digest supplied by

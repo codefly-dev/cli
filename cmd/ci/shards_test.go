@@ -126,6 +126,13 @@ func TestShardedReplayCoverage(t *testing.T) {
 		t.Setenv("GITHUB_RUN_ATTEMPT", "2")
 		retry := exerciseTestShards(t, workspace, plan, flags)
 		verify(t, []Report{reports[0], retry[1]}, nil, "")
+		// A name-based download can return the failed attempt's artifact
+		// even though the trusted job output contains the retry's digest.
+		stale := cloneCIReport(&reports[1])
+		stale.Status = reportStatusFailed
+		verify(t, []Report{reports[0], retry[1]}, func(_ *verifyShardOptions) {
+			writeShardJSON(t, paths[1], &stale)
+		}, "SHA-256 mismatch")
 		retry[1].Shard.Run = "67890"
 		verify(t, []Report{reports[0], retry[1]}, nil, "identity")
 	})
