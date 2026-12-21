@@ -30,6 +30,7 @@ type PlanOptions struct {
 
 type Plan struct {
 	replay          *ReplayPlan
+	shard           *TestShard
 	SchemaVersion   int              `json:"schema_version"`
 	Workspace       string           `json:"workspace"`
 	Base            string           `json:"base,omitempty"`

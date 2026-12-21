@@ -19,10 +19,12 @@ import (
 const (
 	reportSchemaVersion = 1
 	reportFilename      = "report.json"
+	reportScopeService  = "service"
 
 	reportStatusPending   = "pending"
 	reportStatusRunning   = "running"
 	reportStatusPassed    = "passed"
+	reportStatusPartial   = "partial"
 	reportStatusFailed    = "failed"
 	reportStatusSkipped   = "skipped"
 	reportStatusCancelled = "cancelled"
@@ -53,6 +55,7 @@ const (
 // is invocation order, then affected-service plan order; it never depends on
 // concurrent completion order.
 type Report struct {
+	Shard          *TestShard    `json:"shard,omitempty"`
 	SchemaVersion  int           `json:"schema_version"`
 	Command        string        `json:"command"`
 	CodeflyVersion string        `json:"codefly_version"`
@@ -300,6 +303,7 @@ func newCIReporter(plan *Plan, command, version string, now reportClock) (*Repor
 			Command:        strings.TrimSpace(command),
 			CodeflyVersion: strings.TrimSpace(version),
 			Plan:           clonePlan(plan),
+			Shard:          plan.shard,
 			Phases:         []string{},
 			Status:         reportStatusRunning,
 			StartedAt:      formatReportTime(startedAt),
@@ -374,7 +378,7 @@ func (reporter *Reporter) registerTasks(ctx context.Context, workspace *resource
 		cacheIdentity := reporter.cacheBuilder.identity(ctx, options, &task.planned)
 		reporter.report.Tasks = append(reporter.report.Tasks, ReportTask{
 			ID:               id,
-			Scope:            "service",
+			Scope:            reportScopeService,
 			Resource:         task.planned.Service,
 			Phase:            phase,
 			Suite:            strings.TrimSpace(options.Suite),
@@ -595,6 +599,9 @@ func (reporter *Reporter) Finalize(runErr error) Report {
 	}
 	reporter.report.Summary = summarizeReportTasks(reporter.report.Tasks)
 	reporter.report.Status = reportStatusPassed
+	if reporter.report.Shard != nil {
+		reporter.report.Status = reportStatusPartial
+	}
 	if cancelled || reporter.report.Summary.Cancelled > 0 {
 		reporter.report.Status = reportStatusCancelled
 	} else if runErr != nil || reporter.report.Summary.Failed > 0 {
@@ -630,6 +637,10 @@ func cloneCIReport(report *Report) Report {
 	// A copy of the report, not a view of it: the reporter keeps writing the
 	// original, and the clone replaces every slice the original holds.
 	cloned := *report
+	if report.Shard != nil {
+		shard := *report.Shard
+		cloned.Shard = &shard
+	}
 	cloned.Plan = clonePlan(&report.Plan)
 	cloned.Phases = append([]string(nil), report.Phases...)
 	cloned.Tasks = make([]ReportTask, len(report.Tasks))

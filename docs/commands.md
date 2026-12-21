@@ -5204,9 +5204,10 @@ suites). Dependency-free suites exclusively lock only their target. Suites that
 start dependencies retain exclusive locks on their target and conservative
 runtime closure through teardown and agent eviction; two flows cannot mutate or
 stop the same runtime concurrently. A test failure still fails the run, and
-`--fail-fast` stops unscheduled tasks. Offline/replay plans retain conservative
-resource sets, narrowed at execution and recorded in the report. The live flow
-refuses any manager outside its owned set before creating it, including when an
+`--fail-fast` stops unscheduled tasks. Replayed plans retain their recorded
+conservative resource sets through teardown. Only fresh plans can narrow
+ownership during agent inspection. The live flow refuses any manager outside
+its owned set before creating it, including when an
 agent's advertisement changes after inspection. Executable CI commands atomically
 write a schema-versioned `report.json` to `.codefly/ci` by default. `--output` selects a
 different workspace-relative report/artifact directory; `--format json`
@@ -5215,6 +5216,55 @@ task includes Codefly's content-addressed cache key and input digests. The
 default gate is `verify`, `sync-drift`, `lint`, `compile`, `test`, `audit`,
 `sbom`, and `build`; reports retain typed integrity, drift, audit, and artifact
 evidence.
+
+#### Test shards on isolated runners
+
+Use `ci run --test-shard I/N` when a few slow tests hold overlapping runtime
+resources. A shard executes whole service suites with their original resources
+and selection reasons. Each runner and the verifier revalidate the **same**
+test-only replay plan against the checked-out commit, its contents and the
+independently supplied change bounds. Keep the plan and downloaded reports
+outside the checkout.
+
+For example, generate one plan and pass it to two separate runners. Set
+`ATTEMPT` to a unique run and attempt ID shared across those jobs.
+
+```bash
+codefly ci plan --base "$BASE" --head "$HEAD" --phase test --replay --format json > "$PLAN"
+
+# Run once on each isolated runner with INDEX set to 1 or 2.
+codefly ci run --plan "$PLAN" --base "$BASE" --head "$HEAD" --phase test \
+  --test-shard "$INDEX/2" --shard-run "$ATTEMPT" --temporary-ports --test-timeout 45m \
+  --shard-weight example/api=120 --shard-weight example/web=60
+```
+
+Each successful runner writes a **partial** `.codefly/ci/report.json`.
+Require every producer job to succeed and pass the SHA-256 of its report
+through a trusted job output, independently of the report artifact. Supply
+the reports and digests in shard order to the final coverage check.
+
+```bash
+codefly ci verify-shards --plan "$PLAN" --base "$BASE" --head "$HEAD" \
+  --shard-run "$ATTEMPT" --test-timeout 45m --shard-weight example/api=120 --shard-weight example/web=60 \
+  --report-sha256 "$FIRST" --report-sha256 "$SECOND" "$REPORT_ONE" "$REPORT_TWO"
+```
+
+A digest protects transport only when obtained independently from a trusted
+producer. Never use reports from another run or accept a digest supplied by
+the downloaded artifact. The verifier checks task coverage and produces no
+reusable result records. Keep the same pinned CLI, execution environment,
+suite selection, runtime context and weights across jobs. When setting
+`--test-timeout`, supply the same duration to each runner and the verifier.
+Omitting it selects the agent default, distinct from an explicit budget.
+
+Choose 2 to 1024 runners. Each selected service-suite pair has weight 1
+unless given a positive integer weight, such as a recent duration in seconds.
+The CLI places heavier tasks first on the least-loaded runner, breaking ties
+by plan order and then runner index. Unselected services contribute no tasks.
+Even a runner assigned zero tasks must return a report. Missing, duplicate,
+altered, skipped, cancelled, reused or failed tasks fail verification. Shards
+require temporary ports, fresh execution and no local service or port overrides.
+They reject `--disposable` because that mode changes image and cleanup policy.
 
 `ci run --disposable` additionally scopes host-built image outputs in artifact
 builds and lint/compile/test runtime initialization, including runtime
