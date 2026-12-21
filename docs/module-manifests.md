@@ -137,6 +137,24 @@ manifest names those exact bytes. A build failure refuses delivery with the
 component name, build command and final 40 lines of build output; it never
 falls back to a previous bundle. Headless components perform no frontend build.
 
+## Source size in the dependency graph
+
+When releasing a module with an API catalogue, Codefly writes
+`contracts/source-stats.codefly.json` in the module directory after regenerating
+the contracts and clients. The file ties the package ID and release version to
+Core’s `codefly/source-stats/v1` counts. It separates handwritten, test and
+generated lines by language. Copies of an API exported for several endpoints
+count as generated code.
+
+Keep this file in the verified package. Release from a full checkout. Codefly
+refuses missing tracked files, an ignored or redirected output path and any
+existing untracked measurement. An aborted release restores the previous
+measurement or removes the new file on a first release. A package without
+this record has unknown counts.
+
+Displaying these measurements in the host also requires a compatible signed
+manifest writer, delivery image and reader. This package record grants no access.
+
 ## Declaring the host
 
 The environment declares the host it delivers to. Every field is required,

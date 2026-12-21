@@ -5,14 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/codefly-dev/cli/cmd/generate"
 	"github.com/codefly-dev/cli/pkg/generators"
+	"github.com/codefly-dev/cli/pkg/solutionrun"
 	"github.com/codefly-dev/core/composition"
 	"github.com/codefly-dev/core/resources"
+	"github.com/codefly-dev/core/shared"
 	"gopkg.in/yaml.v3"
 )
 
@@ -46,7 +49,7 @@ type moduleRelease struct {
 	manifests []string
 	// generated are the paths the release regenerates once the manifests
 	// carry the new version: each packageable module's API catalog and
-	// derived runnables tree.
+	// derived runnables tree and source statistics.
 	generated []string
 	// regenerate writes them.
 	regenerate func(context.Context) error
@@ -164,21 +167,79 @@ func resolveModuleRelease(ctx context.Context, agentManifest, repoRoot string) (
 		packageIDs[module] = id
 		rekey = append(rekey, module)
 	}
-	clients, err := planReleasedClients(ctx, repoRoot, packages)
+	clients, measurements, err := release.planModuleOutputs(ctx, repoRoot, packages)
 	if err != nil {
 		return nil, err
 	}
-	for _, client := range clients {
-		release.generated = append(release.generated, client.Paths...)
-	}
 	sort.Strings(release.manifests)
 	release.regenerate = func(ctx context.Context) error {
-		return regenerateModuleClients(ctx, workspace.Name, dir, rekey, packageIDs, clients)
+		return regenerateModuleOutputs(ctx, workspace.Name, dir, rekey, packageIDs, clients, measurements)
 	}
 	return release, nil
 }
 
-func regenerateModuleClients(ctx context.Context, name, dir string, modules []*resources.Module, packageIDs map[*resources.Module]string, clients []*generators.ClientRelease) error {
+func (release *moduleRelease) planModuleOutputs(ctx context.Context, root string, packages map[string]generators.ClientReleasePackage) ([]*generators.ClientRelease, map[string]string, error) {
+	clients, err := planReleasedClients(ctx, root, packages)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, client := range clients {
+		release.generated = append(release.generated, client.Paths...)
+	}
+	measurements := map[string]string{}
+	for id, producer := range packages {
+		if producer.Catalog == nil {
+			continue
+		}
+		path, pathErr := releaseStatisticsPath(ctx, producer.Directory)
+		if pathErr != nil {
+			return nil, nil, fmt.Errorf("module %s: %w", id, pathErr)
+		}
+		measurements[id] = path
+		release.generated = append(release.generated, path)
+	}
+	sort.Strings(release.generated)
+	return clients, measurements, nil
+}
+
+// The package directory has already been resolved and checked for containment.
+// A first release has no statistics file yet, so check its existing parent.
+// A clean Git status alone does not protect ignored files from replacement.
+func releaseStatisticsPath(ctx context.Context, dir string) (string, error) {
+	path := filepath.Join(dir, solutionrun.StatisticsFile)
+	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return "", err
+	}
+	if parent != filepath.Dir(path) {
+		return "", fmt.Errorf("redirected contracts directory for %s", path)
+	}
+	repo := &Engine{WorkDir: dir}
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("expected a regular source statistics file at %s", path)
+		}
+		// status.showUntrackedFiles can hide a local file from preflight.
+		if _, err = repo.git(ctx, "ls-files", "--error-unmatch", "--", solutionrun.StatisticsFile); err != nil {
+			return "", fmt.Errorf("cannot replace untracked source statistics at %s: %w", path, err)
+		}
+		return path, nil
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	_, err = repo.git(ctx, "check-ignore", "-q", "--", solutionrun.StatisticsFile)
+	if err == nil {
+		return "", fmt.Errorf("cannot release Git-ignored source statistics at %s", path)
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		return "", err
+	}
+	return path, nil
+}
+
+func regenerateModuleOutputs(ctx context.Context, name, dir string, modules []*resources.Module, packageIDs map[*resources.Module]string, clients []*generators.ClientRelease, measurements map[string]string) error {
 	versions := map[string]string{}
 	for _, module := range modules {
 		if err := generate.RekeyReleasedContracts(ctx, name, dir, module); err != nil {
@@ -192,6 +253,20 @@ func regenerateModuleClients(ctx context.Context, name, dir string, modules []*r
 	}
 	for _, client := range clients {
 		if err := client.Write(ctx, versions); err != nil {
+			return err
+		}
+	}
+	for _, module := range modules {
+		id := packageIDs[module]
+		path, ok := measurements[id]
+		if !ok {
+			continue
+		}
+		raw, err := solutionrun.ReleaseStatistics(ctx, module.Dir(), id, versions[id])
+		if err != nil {
+			return fmt.Errorf("measure %s: %w", id, err)
+		}
+		if err := shared.WriteFileAtomic(ctx, path, append(raw, '\n'), 0o644); err != nil {
 			return err
 		}
 	}

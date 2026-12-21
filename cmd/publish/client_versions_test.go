@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codefly-dev/cli/pkg/solutionrun"
 	"github.com/codefly-dev/core/composition"
 	"github.com/stretchr/testify/require"
 )
@@ -29,6 +30,8 @@ func clientReleaseRepo(t *testing.T) (string, map[string]string) {
 	data, err := catalog.CanonicalBytes()
 	require.NoError(t, err)
 	packagePath := "modules/payments/module.package.codefly.yaml"
+	originals["modules/payments/api.go"] = "package payments\n"
+	originals["modules/payments/api_test.go"] = "package payments\n"
 	originals[packagePath] = strings.Replace(originals[packagePath], "  - name: api\n", "  - name: api\n    endpoints: [rest]\n    api-contracts:\n      - endpoint: rest\n        kind: openapi\n        package: payments\n        path: "+endpoint.Path+"\n        digest: "+digest+"\n", 1)
 	originals["modules/payments/"+composition.APIContractCatalogFileName] = string(data)
 	originals["modules/payments/"+endpoint.Path] = contract
@@ -79,6 +82,13 @@ func TestModuleReleaseStampsTrackedClientsAtOwnerVersion(t *testing.T) {
 	tag, err := moduleEngine(t, dir, "patch").Release(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, "v0.2.1", tag)
+	stats, err := solutionrun.ReleasedStatistics(filepath.Join(dir, "modules/payments"), "acme/payments", "0.2.1")
+	require.NoError(t, err)
+	require.NotNil(t, stats)
+	require.Equal(t, 1, stats.Handwritten())
+	require.Equal(t, 1, stats.Languages[0].Tests)
+	_, err = solutionrun.ReleasedStatistics(filepath.Join(dir, "modules/payments"), "acme/payments", "0.2.0")
+	require.Error(t, err)
 	require.Contains(t, readRel(t, dir, "clients/payments/library.codefly.yaml"), "version: 0.2.1")
 	require.NotContains(t, readRel(t, dir, "clients/payments/library.codefly.yaml"), "version: 0.0.0")
 	require.Contains(t, readRel(t, dir, "clients/payments/library.codefly.yaml"), "companion: preserved")
@@ -103,9 +113,50 @@ func TestModuleClientReleaseFailureRestoresEveryStamp(t *testing.T) {
 	}
 	_, err := engine.Release(context.Background())
 	require.ErrorIs(t, err, failure)
+	require.NoFileExists(t, filepath.Join(dir, "modules/payments", solutionrun.StatisticsFile))
 	for path, before := range originals {
 		require.Equal(t, before, readRel(t, dir, path), "%s was not restored", path)
 	}
+	require.NoError(t, runGit(dir, "diff", "--exit-code", "HEAD"))
+}
+
+func TestModuleReleasePreservesIgnoredStatistics(t *testing.T) {
+	dir, originals := clientReleaseRepo(t)
+	path := filepath.Join("modules/payments", solutionrun.StatisticsFile)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".git/info/exclude"), []byte("/"+path+"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, path), []byte("local measurements"), 0o600))
+	_, err := moduleEngine(t, dir, "patch").Release(t.Context())
+	require.Error(t, err)
+	require.Equal(t, "local measurements", readRel(t, dir, path))
+	require.Equal(t, originals["agent.codefly.yaml"], readRel(t, dir, "agent.codefly.yaml"))
+}
+
+func TestModuleReleasePreservesHiddenUntrackedStatistics(t *testing.T) {
+	dir, _ := clientReleaseRepo(t)
+	require.NoError(t, runGit(dir, "config", "status.showUntrackedFiles", "no"))
+	path := filepath.Join("modules/payments", solutionrun.StatisticsFile)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, path), []byte("local measurements"), 0o600))
+	_, err := moduleEngine(t, dir, "patch").Release(t.Context())
+	require.Error(t, err)
+	require.Equal(t, "local measurements", readRel(t, dir, path))
+}
+
+func TestModuleReleaseRestoresPreviousStatistics(t *testing.T) {
+	dir, _ := clientReleaseRepo(t)
+	_, err := moduleEngine(t, dir, "patch").Release(t.Context())
+	require.NoError(t, err)
+	path := filepath.Join("modules/payments", solutionrun.StatisticsFile)
+	first := readRel(t, dir, path)
+	require.NoError(t, runGit(dir, "ls-files", "--error-unmatch", "--", path))
+	engine := moduleEngine(t, dir, "patch")
+	stop := errors.New("stop before commit")
+	engine.BeforeCommit = func(context.Context, string) error {
+		require.Contains(t, readRel(t, dir, path), `"version":"0.2.2"`)
+		return stop
+	}
+	_, err = engine.Release(t.Context())
+	require.ErrorIs(t, err, stop)
+	require.Equal(t, first, readRel(t, dir, path))
 	require.NoError(t, runGit(dir, "diff", "--exit-code", "HEAD"))
 }
 
