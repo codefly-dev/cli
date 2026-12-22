@@ -161,6 +161,15 @@ counts, verify the pinned companion on both Linux architectures with
 Keep the writer off until the companion digest, paired cell files and host
 reader have been updated and qualified together.
 
+The same compatibility check applies to signed app selections, even when the
+manifest omits source counts. Run
+`go test -count=1 ./pkg/gitops -run '^TestPairedRunnerPreserves'` to exercise
+the local reader with fixed signed payloads. The [app cases](../pkg/gitops/paired_apps_test.go)
+compare the carrier received over the in-process composition RPC with the
+original and require invalid selections to fail before credential lookup.
+This checks delivery to a test receiver. The published image check above and
+an authenticated read through the host are separate checks.
+
 ## Declaring the host
 
 The environment declares the host it delivers to. Every field is required,
