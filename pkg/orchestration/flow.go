@@ -566,7 +566,7 @@ func NewFlow(ctx context.Context, workspace *resources.Workspace, module *resour
 	// references — rather than edges derived from values this invocation will not
 	// resolve. Refusing in NewFlow would instead fail `codefly build` on an
 	// unsupplied ${profile} value it never reads.
-	providedWorkspaceConfigurations, providedRootGroups, providedErr := WorkspaceConfigurationsForChecking(ctx, workspace, env)
+	providedWorkspaceConfigurations, providedRootGroups, providedErr := workspaceConfigurationsForMode(ctx, workspace, env, mode)
 	if providedErr != nil {
 		w.Debug("ordering the run with no workspace configuration reference edges: the configurations this invocation resolves could not be read",
 			wool.ErrField(providedErr))
@@ -620,12 +620,12 @@ func NewFlow(ctx context.Context, workspace *resources.Workspace, module *resour
 		return nil, w.Wrap(err)
 	}
 
-	localReader, err := NewWorkspaceConfigurationReader(ctx, workspace)
+	localReader, err := flowConfigurationReader(ctx, workspace, env, mode)
 	if err != nil {
 		return nil, w.Wrap(err)
 	}
 	if providedErr == nil && providedWorkspaceConfigurations != nil {
-		localReader.snapshot = hopRoutingSnapshotOf(providedWorkspaceConfigurations.Infos)
+		localReader.snapshot = routingSnapshotOf(providedWorkspaceConfigurations.Infos)
 		localReader.frozen = true
 	}
 	configurationManager.WithLoader(localReader)

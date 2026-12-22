@@ -340,10 +340,14 @@ func workspaceProducers(ctx context.Context, workspace *resources.Workspace) (co
 func WorkspaceConfigurationsForChecking(
 	ctx context.Context, workspace *resources.Workspace, env *environments.Environment,
 ) (*configurations.WorkspaceConfigurations, []string, error) {
+	return workspaceConfigurationsForMode(ctx, workspace, env, "")
+}
+
+func workspaceConfigurationsForMode(ctx context.Context, workspace *resources.Workspace, env *environments.Environment, mode Mode) (*configurations.WorkspaceConfigurations, []string, error) {
 	if workspace == nil || env == nil {
 		return nil, nil, nil
 	}
-	reader, err := NewWorkspaceConfigurationReader(ctx, workspace)
+	reader, err := flowConfigurationReader(ctx, workspace, env, mode)
 	if err != nil {
 		return nil, nil, fmt.Errorf("cannot build a configuration reader, so the workspace configurations this invocation resolves cannot be checked: %w", err)
 	}

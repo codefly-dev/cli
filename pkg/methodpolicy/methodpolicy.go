@@ -29,20 +29,24 @@ import (
 	hopv1 "github.com/codefly-dev/authority/libraries/hop/go/gen/authority/hop/v1"
 )
 
+// ProcedureObserver receives each served protobuf procedure before HTTP
+// aliases are added. Streaming is true in either direction.
+type ProcedureObserver func(policy *compositionv1.MethodPolicyV1, streaming bool)
+
 // Contract reads the method policies one published contract of a service
 // serves, keyed as the authority admits a call: a protobuf contract's served
 // procedures ("/pkg.Service/Method", each google.api.http route of one listed
 // too, "<VERB> <template>"), or an OpenAPI contract's operations ("<VERB>
 // <basePath><path>"). Unserved are the procedures its descriptor carries that
 // the endpoint does not serve. Another kind of contract declares nothing.
-func Contract(dir string, catalog *composition.APIContractCatalog, service string, contract *composition.ProvidedAPIContract) (methods []*compositionv1.MethodPolicyV1, unserved []string, err error) {
+func Contract(dir string, catalog *composition.APIContractCatalog, service string, contract *composition.ProvidedAPIContract, observe ...ProcedureObserver) (methods []*compositionv1.MethodPolicyV1, unserved []string, err error) {
 	switch contract.Kind {
 	case composition.APIContractKindProtobuf:
 		serves, servesErr := endpointServes(catalog, service, contract)
 		if servesErr != nil {
 			return nil, nil, servesErr
 		}
-		return contractMethods(filepath.Join(dir, contract.Path), contract.Digest, serves)
+		return contractMethods(filepath.Join(dir, contract.Path), contract.Digest, serves, observe...)
 	case composition.APIContractKindOpenAPI:
 		var inventory *composition.APIContractEndpoint
 		if catalog != nil {
@@ -114,7 +118,7 @@ func endpointServes(catalog *composition.APIContractCatalog, service string, con
 // (google.api.http) is listed under each route too, "<VERB> <template>", with
 // the same policy: the hop's HTTP face decides a REST call by its route, and
 // the proto is the one place the module declares both.
-func contractMethods(path, digest string, serves func(pkg, procedure string) bool) (out []*compositionv1.MethodPolicyV1, unserved []string, err error) {
+func contractMethods(path, digest string, serves func(pkg, procedure string) bool, observe ...ProcedureObserver) (out []*compositionv1.MethodPolicyV1, unserved []string, err error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
@@ -149,6 +153,9 @@ func contractMethods(path, digest string, serves func(pkg, procedure string) boo
 					for _, r := range policy.GetCarries() {
 						m.Carries = append(m.Carries, &authorityv1.WorkScopeV1{ResourceKind: r.GetResourceKind(), Actions: r.GetActions()})
 					}
+				}
+				for _, visit := range observe {
+					visit(m, method.GetClientStreaming() || method.GetServerStreaming())
 				}
 				out = append(out, m)
 				for _, route := range httpRoutes(method.GetOptions()) {

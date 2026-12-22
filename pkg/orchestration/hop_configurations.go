@@ -2,12 +2,14 @@ package orchestration
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/codefly-dev/authority/libraries/hop/go/routing"
+	"github.com/codefly-dev/cli/pkg/environments"
 	"github.com/codefly-dev/cli/pkg/fixturefragments"
 	"github.com/codefly-dev/cli/pkg/methodpolicy"
 	"github.com/codefly-dev/cli/pkg/runnables"
@@ -20,6 +22,7 @@ import (
 )
 
 const (
+	httpAPI        = "http"
 	hopRoutesGroup = "hop-routes"
 	// hopRoutesKey is the one value of that group: the route table, or empty
 	// where the composition names no module for the hop.
@@ -33,8 +36,9 @@ type WorkspaceConfigurationReader struct {
 	*configurations.ConfigurationInformationLocalReader
 	workspace *resources.Workspace
 	combined  []*basev1.Configuration
-	snapshot  string
+	snapshot  routingSnapshot
 	frozen    bool
+	localRun  bool
 }
 
 // NewWorkspaceConfigurationReader shares generated and authored configuration inputs
@@ -53,6 +57,19 @@ func NewWorkspaceConfigurationReader(ctx context.Context, workspace *resources.W
 	return &WorkspaceConfigurationReader{ConfigurationInformationLocalReader: reader, workspace: workspace}, nil
 }
 
+// Only a native run may opt in. Shared readers used by renderers and
+// standalone checks never gain app access from an environment's name.
+func flowConfigurationReader(ctx context.Context, workspace *resources.Workspace, env *environments.Environment, mode Mode) (*WorkspaceConfigurationReader, error) {
+	reader, err := NewWorkspaceConfigurationReader(ctx, workspace)
+	if err != nil {
+		return nil, err
+	}
+	reader.localRun = mode == RunMode && env != nil && env.Name == LocalEnvironmentName &&
+		(env.Class == "" || env.Class == modulecontract.ClassDevelopment) &&
+		(env.Cluster == nil || env.Cluster.Kind == environments.ClusterKindK3d)
+	return reader, nil
+}
+
 func (r *WorkspaceConfigurationReader) Configurations() []*basev1.Configuration { return r.combined }
 
 func (r *WorkspaceConfigurationReader) Load(ctx context.Context, env *resources.Environment) error {
@@ -60,6 +77,9 @@ func (r *WorkspaceConfigurationReader) Load(ctx context.Context, env *resources.
 		return err
 	}
 	configs := r.ConfigurationInformationLocalReader.Configurations()
+	if err := r.checkEdgeAppSource(ctx, env, configs); err != nil {
+		return err
+	}
 	// Core retains module provenance even when root values overlay that group.
 	// Invocation overrides can mark a whole group root-owned, so judge the
 	// pre-invocation provenance too: a module cannot supply operator tool offers.
@@ -76,22 +96,23 @@ func (r *WorkspaceConfigurationReader) Load(ctx context.Context, env *resources.
 	if err != nil {
 		return err
 	}
-	snapshot := hopRoutingSnapshot(group)
-	if r.frozen && r.snapshot != snapshot {
-		return routingRestartRequired("the published API catalogs differ from the ones this run started with")
-	}
-	r.snapshot, r.frozen = snapshot, true
-	r.combined = slices.Clone(configs)
-	if group != nil {
-		r.combined = append(r.combined, group)
-	}
 	// The edge's routes, from the same catalogs (edge_routes.go).
 	edge, err := generatedEdgeRoutes(ctx, r.workspace, configs)
 	if err != nil {
 		return err
 	}
+	combined := slices.Clone(configs)
+	if group != nil {
+		combined = append(combined, group)
+	}
 	if edge != nil {
-		r.combined = append(r.combined, edge)
+		combined = append(combined, edge)
+	}
+	snapshot := routingSnapshotOf(workspaceConfigurationInfos(combined))
+	if r.frozen {
+		if err = r.snapshot.check(&snapshot); err != nil {
+			return err
+		}
 	}
 	// The one fixture-composition document of this composition, merged from
 	// the composed modules' fragments: the group is multi-provider by design,
@@ -113,7 +134,7 @@ func (r *WorkspaceConfigurationReader) Load(ctx context.Context, env *resources.
 		// nothing said. The whole-group replacement is exactly the lossy
 		// precedence the delivery contract requires to be checked BEFORE the
 		// offer is discarded, so it refuses instead.
-		for i, config := range r.combined {
+		for i, config := range combined {
 			if config.GetOrigin() != resources.ConfigurationWorkspace {
 				continue
 			}
@@ -132,10 +153,11 @@ func (r *WorkspaceConfigurationReader) Load(ctx context.Context, env *resources.
 				return fmt.Errorf("%s is bound to a module artifact and is also the merged fixture composition: the generated document would replace the declared artifact, so remove the binding or the fragments (%w)",
 					fixturefragments.Group, configurations.ErrConfigurationConflict)
 			}
-			r.combined[i] = replacement
+			combined[i] = replacement
 		}
-		r.combined = append(r.combined, fixture)
+		combined = append(combined, fixture)
 	}
+	r.combined, r.snapshot, r.frozen = combined, snapshot, true
 	return nil
 }
 
@@ -143,14 +165,43 @@ func routingRestartRequired(reason string) error {
 	return fmt.Errorf("published hop routes changed: stop and restart this Codefly run to adopt them; incremental refresh cannot replace its routing snapshot (%s)", reason)
 }
 
-func hopRoutingSnapshot(config *basev1.Configuration) string {
-	if config == nil {
-		return ""
+type routingSnapshot struct {
+	hop        string
+	selected   string
+	grantsHash [sha256.Size]byte
+	projection string
+}
+
+// Use the effective, validated inputs and the generated document that edge
+// receives. Only a selected app freezes edge routes. Grants are opaque to
+// the CLI and stay out of both the snapshot and restart diagnostics.
+func routingSnapshotOf(infos []*basev1.ConfigurationInformation) routingSnapshot {
+	s := routingSnapshot{
+		hop:      routingValue(infos, hopRoutesGroup, hopRoutesKey),
+		selected: routingValue(infos, edgeGroup, solutionAppKey),
 	}
-	for _, info := range config.GetInfos() {
-		if info.GetName() == hopRoutesGroup {
+	if s.selected != "" {
+		s.grantsHash = sha256.Sum256([]byte(routingValue(infos, edgeGroup, solutionAppGrantsKey)))
+		s.projection = routingValue(infos, edgeRoutesGroup, edgeRoutesKey)
+	}
+	return s
+}
+
+func (s *routingSnapshot) check(next *routingSnapshot) error {
+	if s.hop != next.hop {
+		return routingRestartRequired("the published API catalogs differ from the ones this run started with")
+	}
+	if *s != *next {
+		return fmt.Errorf("edge app selection, grants or generated routes changed: stop and restart this Codefly run to apply the new policy")
+	}
+	return nil
+}
+
+func routingValue(infos []*basev1.ConfigurationInformation, group, key string) string {
+	for _, info := range infos {
+		if info.GetName() == group {
 			for _, value := range info.GetConfigurationValues() {
-				if value.GetKey() == hopRoutesKey {
+				if resources.NameToKey(value.GetKey()) == key {
 					return value.GetValue()
 				}
 			}
@@ -159,8 +210,8 @@ func hopRoutingSnapshot(config *basev1.Configuration) string {
 	return ""
 }
 
-func hopRoutingSnapshotOf(infos []*basev1.ConfigurationInformation) string {
-	return hopRoutingSnapshot(&basev1.Configuration{Infos: infos})
+func hopRoutingSnapshot(config *basev1.Configuration) string {
+	return routingValue(config.GetInfos(), hopRoutesGroup, hopRoutesKey)
 }
 
 func generatedHopRoutes(ctx context.Context, workspace *resources.Workspace, configs []*basev1.Configuration) (*basev1.Configuration, error) {
@@ -241,7 +292,7 @@ func emptyHopRoutes() *basev1.Configuration {
 // with the methods the hop routes to it: the ones its own contracts declare
 // (publishedEndpoints) and the foreign methods its module contract adds.
 func publishedHopEndpoints(ctx context.Context, module *resources.Module) ([]routing.RouteEndpoint, error) {
-	out, contract, err := publishedEndpoints(ctx, module)
+	out, contract, err := publishedEndpoints(ctx, module, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +310,7 @@ func publishedHopEndpoints(ctx context.Context, module *resources.Module) ([]rou
 // and the module contract they were read beside. It is the one reading of a
 // catalog: the hop's routes add the foreign methods to it, the edge's routes
 // (edge_routes.go) are its Connect procedures.
-func publishedEndpoints(ctx context.Context, module *resources.Module) ([]routing.RouteEndpoint, *modulecontract.Contract, error) {
+func publishedEndpoints(ctx context.Context, module *resources.Module, observeConnect methodpolicy.ProcedureObserver) ([]routing.RouteEndpoint, *modulecontract.Contract, error) {
 	contract, err := modulecontract.Load(module.Dir())
 	if err != nil {
 		return nil, nil, err
@@ -303,7 +354,11 @@ func publishedEndpoints(ctx context.Context, module *resources.Module) ([]routin
 		// from the digest-checked contract bytes, never the catalog's own route
 		// list: a route the hop maps onto is a route the authority holds a
 		// policy for, spelled the same way, basePath included.
-		policies, _, policyErr := methodpolicy.Contract(module.Dir(), catalog, endpoint.Service, published)
+		var observers []methodpolicy.ProcedureObserver
+		if endpoint.API == connectTransport && observeConnect != nil {
+			observers = append(observers, observeConnect)
+		}
+		policies, _, policyErr := methodpolicy.Contract(module.Dir(), catalog, endpoint.Service, published, observers...)
 		if policyErr != nil {
 			return nil, nil, fmt.Errorf("catalog listener %s/%s: %w", endpoint.Service, endpoint.Endpoint, policyErr)
 		}
@@ -315,7 +370,7 @@ func publishedEndpoints(ctx context.Context, module *resources.Module) ([]routin
 					entry.Methods = append(entry.Methods, policy.GetMethod())
 				}
 			}
-		case endpoint.Kind == composition.APIContractKindOpenAPI && (endpoint.API == "http" || endpoint.API == "rest"):
+		case endpoint.Kind == composition.APIContractKindOpenAPI && (endpoint.API == httpAPI || endpoint.API == "rest"):
 			entry.Transport = "http"
 			for _, policy := range policies {
 				entry.Methods = append(entry.Methods, policy.GetMethod())
@@ -413,21 +468,18 @@ func (flow *Flow) CheckRoutingSnapshot(ctx context.Context, workspace *resources
 	if flow.world == nil || flow.world.Env == nil {
 		return nil
 	}
-	provided, _, err := WorkspaceConfigurationsForChecking(ctx, workspace, flow.world.Env)
+	provided, _, err := workspaceConfigurationsForMode(ctx, workspace, flow.world.Env, flow.world.Mode)
 	if err != nil {
 		return err
 	}
-	var previous, current string
+	var previous, current routingSnapshot
 	if flow.providedWorkspaceConfigurations != nil {
-		previous = hopRoutingSnapshotOf(flow.providedWorkspaceConfigurations.Infos)
+		previous = routingSnapshotOf(flow.providedWorkspaceConfigurations.Infos)
 	}
 	if provided != nil {
-		current = hopRoutingSnapshotOf(provided.Infos)
+		current = routingSnapshotOf(provided.Infos)
 	}
-	if previous != current {
-		return routingRestartRequired("the published API catalogs differ from the ones this run started with")
-	}
-	return nil
+	return previous.check(&current)
 }
 
 // freezeHopAddresses fences accepted endpoint replacement while an immutable
