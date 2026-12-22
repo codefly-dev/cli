@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -159,14 +160,14 @@ func CheckModuleTrustCoverage(workspaceDir string, ref *resources.ModuleReferenc
 // ref's trusted GitHub package identity against it — the shared, network-free
 // prefix of ResolvePinnedModule and CheckModuleTrustCoverage.
 func loadTrustAndIdentity(workspaceDir string, ref *resources.ModuleReference) (corecomposition.TrustPolicy, string, corecomposition.GitHubPackage, error) {
-	trust, packageOverrides, err := LoadModuleTrust(workspaceDir)
+	trust, names, err := loadModuleTrust(workspaceDir)
 	if err != nil {
 		return corecomposition.TrustPolicy{}, "", corecomposition.GitHubPackage{}, err
 	}
 	if trust == nil {
 		return corecomposition.TrustPolicy{}, "", corecomposition.GitHubPackage{}, fmt.Errorf("module %s is pinned but workspace declares no module-trust; add the package's repository and signer, or set resolve.%s.git: true in codefly.local.yaml to use the unverified git clone", ref.Name, ref.Name)
 	}
-	packageID, pkg, err := resolvePackageIdentity(ref, *trust, packageOverrides[ref.Name])
+	packageID, pkg, err := resolvePackageIdentity(ref, *trust, names)
 	if err != nil {
 		return corecomposition.TrustPolicy{}, "", corecomposition.GitHubPackage{}, err
 	}
@@ -381,7 +382,8 @@ func writeResolvedIndex(ctx context.Context, root, packageID, version string, en
 // workspace must disambiguate with a `package:` field on the module (read
 // from the raw workspace document, since core's ModuleReference does not
 // carry it yet).
-func resolvePackageIdentity(ref *resources.ModuleReference, trust corecomposition.TrustPolicy, packageOverride string) (string, corecomposition.GitHubPackage, error) {
+func resolvePackageIdentity(ref *resources.ModuleReference, trust corecomposition.TrustPolicy, names packageNames) (string, corecomposition.GitHubPackage, error) {
+	packageOverride := names.overrides[ref.Name]
 	target := normalizeRepositoryURL(PinnedSourceURL(ref.Source))
 	var matches []string
 	for id, repository := range trust.Repositories {
@@ -404,16 +406,23 @@ func resolvePackageIdentity(ref *resources.ModuleReference, trust corecompositio
 		sort.Strings(matches)
 		return "", corecomposition.GitHubPackage{}, fmt.Errorf("module %s: repository %s matches multiple trusted packages (%s); set package: on the module reference to disambiguate", ref.Name, target, strings.Join(matches, ", "))
 	}
-	owner, repo, err := splitGitHubRepository(trust.Repositories[packageID])
+	pkg, err := githubPackage(trust.Repositories[packageID], names.prefixes[packageID])
+	return packageID, pkg, err
+}
+
+// Both pinned modules and product selections must fetch the same signed assets.
+func githubPackage(repository, prefix string) (corecomposition.GitHubPackage, error) {
+	owner, repo, err := splitGitHubRepository(repository)
 	if err != nil {
-		return "", corecomposition.GitHubPackage{}, err
+		return corecomposition.GitHubPackage{}, err
 	}
-	return packageID, corecomposition.GitHubPackage{
-		// trust.Repositories[packageID] is already normalized by LoadModuleTrust,
-		// so this matches provenance.Repository regardless of whether the user
-		// wrote a trailing ".git" or "/" in workspace.codefly.yaml.
-		Owner: owner, RepositoryName: repo, RepositoryURL: trust.Repositories[packageID],
-		ArtifactAsset: "module.tar", ProvenanceAsset: "provenance.json", SignatureAsset: "provenance.sig",
+	if prefix != "" {
+		prefix += "-"
+	}
+	return corecomposition.GitHubPackage{
+		Owner: owner, RepositoryName: repo, RepositoryURL: repository,
+		ArtifactAsset: prefix + moduleArchiveName, MetadataAsset: prefix + corecomposition.PackageManifestFileName,
+		ProvenanceAsset: prefix + "provenance.json", SignatureAsset: prefix + "provenance.sig",
 	}, nil
 }
 
@@ -450,6 +459,7 @@ func splitGitHubRepository(repositoryURL string) (string, string, error) {
 // "v"+version tag, so a release found only under this prefix is fetched via
 // fetchPackageRelease's Fetch fallback instead.
 const modulePackageTagPrefix = "module-package/v"
+const moduleArchiveName = "module.tar"
 
 // resolvePackageVersion maps ref.Version to an exact module-package release
 // version. An exact version is used as-is; "latest" or a semver constraint
@@ -486,10 +496,13 @@ func highestPackageVersion(ctx context.Context, client *github.Client, owner, re
 		for _, release := range releases {
 			tag := release.GetTagName()
 			var versionText string
+			// A shared tag can contain only another package's assets. Keep
+			// tag-only discovery for legacy module-package releases.
+			hasArchive := hasReleaseAsset(release.Assets, artifactAsset)
 			switch {
-			case strings.HasPrefix(tag, modulePackageTagPrefix):
+			case strings.HasPrefix(tag, modulePackageTagPrefix) && (artifactAsset == moduleArchiveName || hasArchive):
 				versionText = strings.TrimPrefix(tag, modulePackageTagPrefix)
-			case strings.HasPrefix(tag, "v") && hasReleaseAsset(release.Assets, artifactAsset):
+			case strings.HasPrefix(tag, "v") && hasArchive:
 				versionText = strings.TrimPrefix(tag, "v")
 			default:
 				continue
@@ -577,9 +590,10 @@ func placeholderTagLock(packageID, repositoryURL, version, ref string) *corecomp
 // resources.Workspace because core's schema does not carry it yet (tracked
 // separately as a small core change); this keeps the CLI-only until then.
 type rawModuleTrust struct {
-	Repositories map[string]string            `yaml:"repositories"`
-	Signers      map[string]map[string]string `yaml:"signers"`
-	BuildSigners map[string]map[string]string `yaml:"build-signers"`
+	AssetPrefixes map[string]string            `yaml:"asset-prefixes"`
+	Repositories  map[string]string            `yaml:"repositories"`
+	Signers       map[string]map[string]string `yaml:"signers"`
+	BuildSigners  map[string]map[string]string `yaml:"build-signers"`
 }
 
 type rawWorkspaceModuleTrustProbe struct {
@@ -779,12 +793,24 @@ func loadModuleResolutions(ctx context.Context, workspaceDir string, seen map[st
 // producer's `provenance.Repository` for VerifyRelease's strict comparison to
 // succeed — both sides of that comparison flow from this same normalized map.
 func LoadModuleTrust(workspaceDir string) (*corecomposition.TrustPolicy, map[string]string, error) {
+	trust, names, err := loadModuleTrust(workspaceDir)
+	return trust, names.overrides, err
+}
+
+type packageNames struct {
+	overrides map[string]string
+	prefixes  map[string]string
+}
+
+var validAssetPrefix = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*$`)
+
+func loadModuleTrust(workspaceDir string) (*corecomposition.TrustPolicy, packageNames, error) {
 	probe, err := loadWorkspaceProbe(workspaceDir)
 	if err != nil {
-		return nil, nil, err
+		return nil, packageNames{}, err
 	}
 	if probe == nil {
-		return nil, nil, nil
+		return nil, packageNames{}, nil
 	}
 	overrides := map[string]string{}
 	for _, module := range probe.Modules {
@@ -793,11 +819,23 @@ func LoadModuleTrust(workspaceDir string) (*corecomposition.TrustPolicy, map[str
 		}
 	}
 	if probe.ModuleTrust == nil {
-		return nil, overrides, nil
+		return nil, packageNames{overrides: overrides}, nil
 	}
 	repositories := make(map[string]string, len(probe.ModuleTrust.Repositories))
 	for id, repository := range probe.ModuleTrust.Repositories {
 		repositories[id] = normalizeRepositoryURL(repository)
+	}
+	seen := make(map[[2]string]string)
+	for id, prefix := range probe.ModuleTrust.AssetPrefixes {
+		repo, ok := repositories[id]
+		if !ok || !validAssetPrefix.MatchString(prefix) {
+			return nil, packageNames{}, fmt.Errorf("module-trust.asset-prefixes requires a declared repository and a filename prefix for package %q", id)
+		}
+		key := [2]string{strings.ToLower(repo), strings.ToLower(prefix)}
+		if other, exists := seen[key]; exists {
+			return nil, packageNames{}, fmt.Errorf("module-trust.asset-prefixes repeats %q for %q and %q", prefix, id, other)
+		}
+		seen[key] = id
 	}
 	signers := make(map[string]map[string]ed25519.PublicKey)
 	for packageID, declarations := range probe.ModuleTrust.Signers {
@@ -805,7 +843,7 @@ func LoadModuleTrust(workspaceDir string) (*corecomposition.TrustPolicy, map[str
 		for identity, encoded := range declarations {
 			key, err := decodeTrustSignerKey(encoded)
 			if err != nil {
-				return nil, nil, fmt.Errorf("module-trust package %q signer %q: %w", packageID, identity, err)
+				return nil, packageNames{}, fmt.Errorf("module-trust package %q signer %q: %w", packageID, identity, err)
 			}
 			signers[packageID][identity] = key
 		}
@@ -816,12 +854,12 @@ func LoadModuleTrust(workspaceDir string) (*corecomposition.TrustPolicy, map[str
 		for identity, encoded := range declarations {
 			key, err := decodeTrustSignerKey(encoded)
 			if err != nil {
-				return nil, nil, fmt.Errorf("module-trust package %q build signer %q: %w", packageID, identity, err)
+				return nil, packageNames{}, fmt.Errorf("module-trust package %q build signer %q: %w", packageID, identity, err)
 			}
 			buildSigners[packageID][identity] = key
 		}
 	}
-	return &corecomposition.TrustPolicy{Repositories: repositories, Signers: signers, BuildSigners: buildSigners}, overrides, nil
+	return &corecomposition.TrustPolicy{Repositories: repositories, Signers: signers, BuildSigners: buildSigners}, packageNames{overrides: overrides, prefixes: probe.ModuleTrust.AssetPrefixes}, nil
 }
 
 func decodeTrustSignerKey(encoded string) (ed25519.PublicKey, error) {
