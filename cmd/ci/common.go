@@ -40,22 +40,29 @@ var testSuites []string
 // leaves the agent's own default in force.
 var ciTestTimeout string
 
+const ciTestTimeoutFlag = "test-timeout"
 const ciTestTimeoutUsage = "Test budget forwarded to each agent's Test request, as a Go duration (e.g. 45m); the agent decides what it bounds (Go: the whole test binary). Default: each agent's own budget"
 
 // validateTestTimeout refuses a budget no agent could honour before any
 // service starts, so a typo is not discovered after the dependencies are up.
 func validateTestTimeout(value string) error {
+	_, err := parseTestTimeout(value)
+	return err
+}
+
+// Zero preserves the agent's own budget, distinct from any explicit duration.
+func parseTestTimeout(value string) (time.Duration, error) {
 	if value == "" {
-		return nil
+		return 0, nil
 	}
 	budget, err := time.ParseDuration(value)
 	if err != nil {
-		return fmt.Errorf("--test-timeout %q is not a duration (e.g. 45m): %w", value, err)
+		return 0, fmt.Errorf("--test-timeout %q is not a duration (e.g. 45m): %w", value, err)
 	}
 	if budget <= 0 {
-		return fmt.Errorf("--test-timeout %q must be positive", value)
+		return 0, fmt.Errorf("--test-timeout %q must be positive", value)
 	}
-	return nil
+	return budget, nil
 }
 
 // temporaryPorts asks the runtime allocator for OS-probed ephemeral ports so a

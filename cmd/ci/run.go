@@ -67,6 +67,9 @@ var RunCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if err = configureTestShard(plan, cmd.Flags().Changed("test-shard")); err != nil {
+			return err
+		}
 		return runWithCIReport(ctx, workspace, plan, "codefly ci run", func(reporter *Reporter) error {
 			if disposableRuntime {
 				if err := checkDisposablePlan(ctx, workspace, plan, phases...); err != nil {
@@ -257,7 +260,7 @@ func init() {
 	RunCmd.Flags().BoolVar(&runAllowServiceOverrides, "allow-service-overrides", false, "Run against the machine-local per-service overrides in "+resources.LocalOverlayConfigurationName+" instead of refusing")
 	RunCmd.Flags().StringVar(&runtimeContext, "runtime-context", "free", "Runtime context for validation and tests")
 	RunCmd.Flags().StringSliceVar(&testSuites, "suite", nil, "Named test suite to run during the test phase (repeatable; default: each agent's advertised default)")
-	RunCmd.Flags().StringVar(&ciTestTimeout, "test-timeout", "", ciTestTimeoutUsage)
+	RunCmd.Flags().StringVar(&ciTestTimeout, ciTestTimeoutFlag, "", ciTestTimeoutUsage)
 	RunCmd.Flags().BoolVar(&temporaryPorts, "temporary-ports", false, "Allocate OS-probed ephemeral ports so this CI run's port space cannot collide with another run on the host")
 	RunCmd.Flags().StringSliceVar(&portOverrideFlags, "override-port", nil, "Pin an endpoint to a host port (endpoint=port, e.g. app/subject/rest=45001; repeatable)")
 	RunCmd.Flags().BoolVar(&ciAuditIncludeOutdated, "audit-outdated", true, "Include outdated dependencies in audit evidence")
@@ -266,6 +269,7 @@ func init() {
 	RunCmd.Flags().BoolVar(&ciSBOMIncludeDev, "sbom-include-dev", true, "Include development/test dependencies in CI SBOMs")
 	RunCmd.Flags().BoolVar(&ciImageSBOM, "image-sbom", false, "Require digest-bound image SBOM evidence for every image the build phase produces")
 	bindSchedulingFlags(RunCmd)
+	bindShardFlags()
 	bindReportFlags(RunCmd)
 	bindReuseFlags(RunCmd)
 }

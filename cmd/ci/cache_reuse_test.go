@@ -78,6 +78,58 @@ func TestVerifiedReuseExecutesColdThenReusesWarmAndInvalidatesOnInputChange(t *t
 	}
 }
 
+func TestVerifiedReuseReportsLookupAndPublicationSeparately(t *testing.T) {
+	_, workspace := loadReuseFixture(t)
+	store := t.TempDir()
+	plan := cacheTestPlan(workspace, "management/consumer")
+	type diagnostics struct {
+		Lookup      string `json:"lookup_reason"`
+		Publication string `json:"publication_reason"`
+		Legacy      string `json:"status_reason"`
+	}
+	read := func(reference string) (CacheIdentity, diagnostics) {
+		t.Helper()
+		engine := newReuseTestEngine(t, workspace, store, "runner@sha256:aaa", reference)
+		result := runReuseGate(t, workspace, plan, engine)
+		cache := result.task(t).Cache
+		payload, err := json.Marshal(cache)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reasons diagnostics
+		if err = json.Unmarshal(payload, &reasons); err != nil {
+			t.Fatal(err)
+		}
+		return cache, reasons
+	}
+	const pull = "refs/pull/7/merge"
+	// A read-only miss must explain both why the test ran and why it did
+	// not seed the store. The legacy field still carries the last reason.
+	pr, reasons := read(pull)
+	if pr.Status != cacheStatusMiss || pr.Stored || !strings.Contains(reasons.Lookup, "no verified result") ||
+		!strings.Contains(reasons.Publication, "untrusted reference") || reasons.Legacy != reasons.Publication {
+		t.Fatalf("pull request miss: %s stored=%v diagnostics=%+v", pr.Status, pr.Stored, reasons)
+	}
+	main, seed := read(reuseTestReference)
+	if main.Key != pr.Key || main.Status != cacheStatusMiss || !main.Stored || seed.Lookup != reasons.Lookup ||
+		seed.Legacy != seed.Lookup || seed.Publication != "" {
+		t.Fatalf("main publication: %s stored=%v diagnostics=%+v", main.Status, main.Stored, seed)
+	}
+	hit, warm := read(pull)
+	if hit.Key != pr.Key || hit.Status != cacheStatusHit || hit.Stored || warm != (diagnostics{}) {
+		t.Fatalf("verified hit: %s stored=%v diagnostics=%+v", hit.Status, hit.Stored, warm)
+	}
+
+	// A broken store must explain its read and write failures independently.
+	store = filepath.Join(t.TempDir(), "not-a-directory")
+	writeCacheTestFile(t, store, "file")
+	broken, failures := read(reuseTestReference)
+	if broken.Status != cacheStatusMiss || broken.Stored || !strings.Contains(failures.Lookup, "cannot be read") ||
+		!strings.Contains(failures.Publication, "result was not published") || failures.Legacy != failures.Publication {
+		t.Fatalf("broken store: %s stored=%v diagnostics=%+v", broken.Status, broken.Stored, failures)
+	}
+}
+
 func TestVerifiedReusePublishesAndReusesWithoutAPreinstalledAgent(t *testing.T) {
 	_, workspace := loadReuseFixtureWithoutAgents(t)
 	stubCacheAgentInstall(t, writeCacheTestAgentBinary)

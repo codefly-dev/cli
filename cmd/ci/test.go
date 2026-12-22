@@ -176,7 +176,7 @@ func init() {
 	TestCmd.Flags().BoolVar(&initOnly, "init-only", false, "Initialize service only, i.e. without running it")
 	TestCmd.Flags().BoolVar(&loadOnly, "load-only", false, "LoadRequired service only, i.e. without running it")
 	TestCmd.Flags().StringSliceVar(&testSuites, "suite", nil, "Named test suite to run (repeatable; default: each agent's advertised default)")
-	TestCmd.Flags().StringVar(&ciTestTimeout, "test-timeout", "", ciTestTimeoutUsage)
+	TestCmd.Flags().StringVar(&ciTestTimeout, ciTestTimeoutFlag, "", ciTestTimeoutUsage)
 	bindSchedulingFlags(TestCmd)
 	bindReportFlags(TestCmd)
 }

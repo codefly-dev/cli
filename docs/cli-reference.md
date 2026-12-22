@@ -962,6 +962,7 @@ Subcommands:
 - [`codefly ci push`](#codefly-ci-push)
 - [`codefly ci run`](#codefly-ci-run)
 - [`codefly ci test`](#codefly-ci-test)
+- [`codefly ci verify-shards`](#codefly-ci-verify-shards)
 
 ## `codefly ci build`
 
@@ -1200,9 +1201,12 @@ Flags:
       --reuse-trusted-reference strings        Reference whose successful results may be reused (repeatable; required with --reuse-results)
       --runtime-context string                 Runtime context for validation and tests (default "free")
       --sbom-include-dev[=true|false]          Include development/test dependencies in CI SBOMs (default true)
+      --shard-run string                       Unique workflow run ID shared by all shards and the verifier, stable across retries (GitHub Actions: GITHUB_RUN_ID)
+      --shard-weight stringArray               Scheduling weight for a known workspace service, module/service=positive-integer (repeatable, default 1 per service)
       --silent strings                         Silent services
       --suite strings                          Named test suite to run during the test phase (repeatable; default: each agent's advertised default)
       --temporary-ports[=true|false]           Allocate OS-probed ephemeral ports so this CI run's port space cannot collide with another run on the host
+      --test-shard string                      Run one partial test replay on an isolated runner (1/N through N/N). Requires --plan, --phase test, --temporary-ports, --shard-run and ci verify-shards
       --test-timeout string                    Test budget forwarded to each agent's Test request, as a Go duration (e.g. 45m); the agent decides what it bounds (Go: the whole test binary). Default: each agent's own budget
 ```
 
@@ -1234,6 +1238,38 @@ Flags:
       --silent strings            Silent services
       --suite strings             Named test suite to run (repeatable; default: each agent's advertised default)
       --test-timeout string       Test budget forwarded to each agent's Test request, as a Go duration (e.g. 45m); the agent decides what it bounds (Go: the whole test binary). Default: each agent's own budget
+```
+
+## `codefly ci verify-shards`
+
+Verify complete test coverage across partial CI replay reports
+
+```
+Revalidate a saved test plan against this checkout and independent change bounds.
+Supply every shard report in index order, including empty shards. Provide its SHA-256
+through a trusted job output from this run, separately from the artifact. Require
+all producer jobs to succeed. This command checks coverage, never publishes
+reusable results and cannot authenticate an untrusted producer.
+```
+
+```
+codefly ci verify-shards REPORT REPORT [REPORT...]
+```
+
+Flags:
+
+```
+      --all[=true|false]            Select every service explicitly
+      --base string                 Base Git revision for affected-service discovery
+      --changed-file strings        Changed path supplied by the CI provider (repeatable; bypasses Git discovery)
+      --head string                 Head Git revision (defaults to HEAD when --base is set)
+      --plan string                 Replay a saved CI plan, validating independent selection bounds and local contents
+      --report-sha256 stringArray   Expected SHA-256 from each trusted shard job in report argument order (repeatable)
+      --runtime-context string      Runtime context bound by the replay plan (default "free")
+      --shard-run string            Unique workflow run ID shared by all shards and the verifier, stable across retries (GitHub Actions: GITHUB_RUN_ID)
+      --shard-weight stringArray    Scheduling weight for a known workspace service, module/service=positive-integer (repeatable, default 1 per service)
+      --suite strings               Named test suites bound by the replay plan
+      --test-timeout string         Expected test budget shared by every shard (omit only for the agents' default)
 ```
 
 ## `codefly clear`

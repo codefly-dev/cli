@@ -15,6 +15,7 @@ func init() {
 	CiCmd.AddCommand(ci.PlanCmd)
 	CiCmd.AddCommand(ci.PrereleaseCmd)
 	CiCmd.AddCommand(ci.RunCmd)
+	CiCmd.AddCommand(ci.VerifyShardsCmd)
 	CiCmd.AddCommand(ci.LintCmd)
 	CiCmd.AddCommand(ci.CompileCmd)
 	CiCmd.AddCommand(ci.TestCmd)
