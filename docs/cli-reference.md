@@ -105,6 +105,7 @@ codefly add <subcommand>
 
 Subcommands:
 
+- [`codefly add app`](#codefly-add-app)
 - [`codefly add application`](#codefly-add-application)
 - [`codefly add application-dependency`](#codefly-add-application-dependency)
 - [`codefly add dependency`](#codefly-add-dependency)
@@ -115,6 +116,28 @@ Subcommands:
 - [`codefly add runnable`](#codefly-add-runnable)
 - [`codefly add service`](#codefly-add-service)
 - [`codefly add solution`](#codefly-add-solution)
+
+## `codefly add app`
+
+Add an app to an existing solution and show its team roles
+
+```
+Add one declarative app to a solution. Use a lower-case hyphenated name
+and one --operation per approved action. Review the generated labels in
+apps/<name>/ui/view.json. Runtime bindings and team assignments require
+separate approval. For an agent-backed workload use add application.
+```
+
+```
+codefly add app <name>
+```
+
+Flags:
+
+```
+      --dir string              Solution root with its solution manifest and module contract (default ".")
+      --operation stringArray   Approved operation for this app, e.g. item.list (repeatable)
+```
 
 ## `codefly add application`
 
@@ -384,6 +407,9 @@ different thing: the go agent scaffolds a service — no declared operation, no
 published policy, no page remote — and delivery refuses the result. Naming
 one is refused here, with the solution agent to use instead.
 
+Use --app with one or more --operation flags to include a first app.
+Add further apps with codefly add app. These declarations do not grant access.
+
 What this writes, and what stays yours: the module, both services, the
 solution manifest, the module contract, the package identity and the page
 declaration are written and each is read back through core's own validator.
@@ -400,12 +426,14 @@ Flags:
 
 ```
       --agent string                     Agent that scaffolds the backend (default: solution-go). Must be a SOLUTION agent; naming the service agent of a language is refused, with the one to use instead
+      --app string                       First solution app name (requires --operation)
       --authority-interface string       The authority interface the backend requires, as <publisher>/<name>@<range> (default "codefly.dev/authority@>=0.2.0 <0.4.0")
       --authority-version string         Commit of codefly-dev/authority the local composition pins (default: its current default-branch head, resolved here). Must be a commit the DEFAULT BRANCH holds: a PR head reads the same and dies on squash-merge
       --consumes stringArray             A module this solution calls, as [<id>=]<protocol>:<module>/<service>/<endpoint>. Repeatable. Route names only — authority is declared once, in the module contract
       --description string               Short description written to module.codefly.yaml
       --executor string                  A codefly:solution executor to name in the solution manifest. Omitted by default: core specifies no executor protocol and none is published (codefly-dev/cli#1215)
       --minimum-codefly-version string   The Codefly range the package declares (default: the running release, open to the end of its major). Required when scaffolding with a build from source, which reports no release version
+      --operation stringArray            Approved operation for this app, e.g. item.list (repeatable)
       --order int                        The page's order in the host's shell (default 50)
       --package-id string                The <owner>/<name> identity the solution is published under. Required; nothing here can derive who publishes it
       --title string                     The page's title in the host's shell (default: the module name, capitalised)
@@ -934,6 +962,7 @@ Subcommands:
 - [`codefly ci push`](#codefly-ci-push)
 - [`codefly ci run`](#codefly-ci-run)
 - [`codefly ci test`](#codefly-ci-test)
+- [`codefly ci verify-shards`](#codefly-ci-verify-shards)
 
 ## `codefly ci build`
 
@@ -1172,9 +1201,12 @@ Flags:
       --reuse-trusted-reference strings        Reference whose successful results may be reused (repeatable; required with --reuse-results)
       --runtime-context string                 Runtime context for validation and tests (default "free")
       --sbom-include-dev[=true|false]          Include development/test dependencies in CI SBOMs (default true)
+      --shard-run string                       Unique workflow run ID shared by all shards and the verifier, stable across retries (GitHub Actions: GITHUB_RUN_ID)
+      --shard-weight stringArray               Scheduling weight for a known workspace service, module/service=positive-integer (repeatable, default 1 per service)
       --silent strings                         Silent services
       --suite strings                          Named test suite to run during the test phase (repeatable; default: each agent's advertised default)
       --temporary-ports[=true|false]           Allocate OS-probed ephemeral ports so this CI run's port space cannot collide with another run on the host
+      --test-shard string                      Run one partial test replay on an isolated runner (1/N through N/N). Requires --plan, --phase test, --temporary-ports, --shard-run and ci verify-shards
       --test-timeout string                    Test budget forwarded to each agent's Test request, as a Go duration (e.g. 45m); the agent decides what it bounds (Go: the whole test binary). Default: each agent's own budget
 ```
 
@@ -1206,6 +1238,38 @@ Flags:
       --silent strings            Silent services
       --suite strings             Named test suite to run (repeatable; default: each agent's advertised default)
       --test-timeout string       Test budget forwarded to each agent's Test request, as a Go duration (e.g. 45m); the agent decides what it bounds (Go: the whole test binary). Default: each agent's own budget
+```
+
+## `codefly ci verify-shards`
+
+Verify complete test coverage across partial CI replay reports
+
+```
+Revalidate a saved test plan against this checkout and independent change bounds.
+Supply every shard report in index order, including empty shards. Provide its SHA-256
+through a trusted job output from this run, separately from the artifact. Require
+all producer jobs to succeed. This command checks coverage, never publishes
+reusable results and cannot authenticate an untrusted producer.
+```
+
+```
+codefly ci verify-shards REPORT REPORT [REPORT...]
+```
+
+Flags:
+
+```
+      --all[=true|false]            Select every service explicitly
+      --base string                 Base Git revision for affected-service discovery
+      --changed-file strings        Changed path supplied by the CI provider (repeatable; bypasses Git discovery)
+      --head string                 Head Git revision (defaults to HEAD when --base is set)
+      --plan string                 Replay a saved CI plan, validating independent selection bounds and local contents
+      --report-sha256 stringArray   Expected SHA-256 from each trusted shard job in report argument order (repeatable)
+      --runtime-context string      Runtime context bound by the replay plan (default "free")
+      --shard-run string            Unique workflow run ID shared by all shards and the verifier, stable across retries (GitHub Actions: GITHUB_RUN_ID)
+      --shard-weight stringArray    Scheduling weight for a known workspace service, module/service=positive-integer (repeatable, default 1 per service)
+      --suite strings               Named test suites bound by the replay plan
+      --test-timeout string         Expected test budget shared by every shard (omit only for the agents' default)
 ```
 
 ## `codefly clear`
@@ -2729,7 +2793,9 @@ Validate local app declarations and list each app's operations
 ```
 Check apps/<app>/app.codefly.yaml against solution.apps.codefly.yaml
 in the specified solution root. Validate view.json in each UI directory
-and list only the operations each app declares.
+and list only the operations each app declares. When a module contract
+is present, verify the solution identity against the module and contract.
+Use --roles to preview the user and admin role keys for each app.
 
 This read-only check is for authoring only. It grants no runtime permissions
 and deploys nothing. Missing or invalid declarations cause a nonzero exit.
@@ -2744,8 +2810,9 @@ codefly doctor apps --dir <root>
 Flags:
 
 ```
-      --dir string          Solution root containing solution.apps.codefly.yaml (required)
-      --json[=true|false]   Print the validation report as JSON
+      --dir string           Solution root containing solution.apps.codefly.yaml (required)
+      --json[=true|false]    Print the validation report as JSON
+      --roles[=true|false]   Include the app role keys for team access
 ```
 
 ## `codefly doctor parity`

@@ -26,6 +26,11 @@ import (
 // that reads the generated routes.
 func rpcHopWorkspace(t *testing.T, services []string, foreign []string) *resources.Workspace {
 	t.Helper()
+	return rpcHopWorkspaceWithMethod(t, services, foreign, nil)
+}
+
+func rpcHopWorkspaceWithMethod(t *testing.T, services, foreign []string, configure func(*descriptorpb.MethodDescriptorProto)) *resources.Workspace {
+	t.Helper()
 	contract := "schema: codefly/module-contract/v1\nprincipal: owner\nnamespaces: [owner]\nqueues: []\nscope_ceilings: [{resource_kind: owner.things, actions: [read]}]\nbindings: []\n"
 	if len(foreign) > 0 {
 		contract += "foreign_methods:\n"
@@ -51,6 +56,9 @@ func rpcHopWorkspace(t *testing.T, services []string, foreign []string) *resourc
 				Name: proto.String("Call"), InputType: proto.String("." + pkg + ".Message"), OutputType: proto.String("." + pkg + ".Message"),
 			}}}},
 		}}}
+		if configure != nil {
+			configure(set.File[0].Service[0].Method[0])
+		}
 		raw, err := proto.Marshal(set)
 		require.NoError(t, err)
 		path := "contracts/api/" + service + ".binpb"

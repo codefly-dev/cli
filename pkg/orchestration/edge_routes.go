@@ -7,8 +7,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/codefly-dev/cli/pkg/methodpolicy"
 	basev1 "github.com/codefly-dev/core/generated/go/codefly/base/v1"
 	"github.com/codefly-dev/core/resources"
+	"github.com/codefly-dev/core/solution/manifest"
 )
 
 // THE EDGE ROUTES WHAT A MODULE DECLARES.
@@ -60,8 +62,12 @@ const (
 // edgeRoutes is the generated document: per mounted module published through
 // the hop, the procedures it serves over Connect.
 type edgeRoutes struct {
-	Schema  string             `json:"schema"`
-	Modules []edgeModuleRoutes `json:"modules"`
+	// Earlier strict readers understand app but ignore grants. Require them
+	// to reject a selected route instead of serving it without the team check.
+	AppAccess string               `json:"appAccess,omitempty"`
+	Schema    string               `json:"schema"`
+	Modules   []edgeModuleRoutes   `json:"modules"`
+	App       *manifest.AppRuntime `json:"app,omitempty"`
 }
 
 type edgeModuleRoutes struct {
@@ -79,7 +85,13 @@ type edgeModuleRoutes struct {
 // generates none.
 func generatedEdgeRoutes(ctx context.Context, workspace *resources.Workspace, configs []*basev1.Configuration) (*basev1.Configuration, error) {
 	var mounted, fronted string
-	for _, info := range workspaceConfigurationInfos(configs) {
+	infos := workspaceConfigurationInfos(configs)
+	inputs, err := edgeAppInputs(infos)
+	if err != nil {
+		return nil, err
+	}
+	selected := inputs[solutionAppKey]
+	for _, info := range infos {
 		if info.GetName() == edgeRoutesGroup {
 			return nil, fmt.Errorf("%s is generated from published API catalogs; remove its authored configuration", edgeRoutesGroup)
 		}
@@ -96,14 +108,32 @@ func generatedEdgeRoutes(ctx context.Context, workspace *resources.Workspace, co
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(services, func(s *resources.Service) bool {
-		return slices.Contains(s.WorkspaceConfigurationDependencies, edgeRoutesGroup)
-	}) {
+	declared := false
+	for _, service := range services {
+		if !slices.Contains(service.WorkspaceConfigurationDependencies, edgeRoutesGroup) {
+			continue
+		}
+		declared = true
+		// A module-provided edge group overlaid by the root is delivered
+		// only to declared consumers. Never send an app without its inputs.
+		if selected != "" && !slices.Contains(service.WorkspaceConfigurationDependencies, edgeGroup) {
+			return nil, fmt.Errorf("edge/SOLUTION_APP requires %s to declare both edge and edge-routes", service.MustUnique())
+		}
+	}
+	if !declared {
+		if selected != "" {
+			return nil, fmt.Errorf("edge/SOLUTION_APP requires a service declaring edge-routes")
+		}
 		return nil, nil
 	}
 	behindHop := listedModules(fronted)
 	routes := edgeRoutes{Schema: EdgeRoutesSchema, Modules: []edgeModuleRoutes{}}
-	for _, name := range listedModules(mounted) {
+	mounts := listedModules(mounted)
+	var methods appMethods
+	if selected != "" {
+		methods = make(appMethods)
+	}
+	for _, name := range mounts {
 		if !slices.Contains(behindHop, name) {
 			continue
 		}
@@ -111,7 +141,11 @@ func generatedEdgeRoutes(ctx context.Context, workspace *resources.Workspace, co
 		if loadErr != nil {
 			return nil, fmt.Errorf("edge routes for %s: %w", name, loadErr)
 		}
-		endpoints, contract, routeErr := publishedEndpoints(ctx, module)
+		var observe methodpolicy.ProcedureObserver
+		if methods != nil {
+			observe = methods.observe(name)
+		}
+		endpoints, contract, routeErr := publishedEndpoints(ctx, module, observe)
 		if routeErr != nil {
 			return nil, fmt.Errorf("edge routes for %s: %w", name, routeErr)
 		}
@@ -125,12 +159,29 @@ func generatedEdgeRoutes(ctx context.Context, workspace *resources.Workspace, co
 		entry.Procedures = slices.Compact(entry.Procedures)
 		routes.Modules = append(routes.Modules, entry)
 	}
+	if selected != "" {
+		routes.AppAccess = "team-grants/v1"
+		hop, hopErr := appHopReference(services)
+		if hopErr != nil {
+			return nil, fmt.Errorf("edge/SOLUTION_APP: %w", hopErr)
+		}
+		routes.App, err = loadEdgeApp(ctx, workspace, selected, mounts, infos, methods, hop)
+		if err != nil {
+			return nil, fmt.Errorf("edge/SOLUTION_APP %q: %w", selected, err)
+		}
+	}
 	raw, err := json.Marshal(routes)
 	if err != nil {
 		return nil, err
 	}
+	// A title or label is literal JSON text, never an endpoint reference
+	// for the configuration manager to interpolate during delivery.
+	document := string(raw)
+	if routes.App != nil {
+		document = strings.ReplaceAll(document, "${", `\u0024{`)
+	}
 	return &basev1.Configuration{Origin: resources.ConfigurationWorkspace, Infos: []*basev1.ConfigurationInformation{{
-		Name: edgeRoutesGroup, ConfigurationValues: []*basev1.ConfigurationValue{{Key: edgeRoutesKey, Value: string(raw)}},
+		Name: edgeRoutesGroup, ConfigurationValues: []*basev1.ConfigurationValue{{Key: edgeRoutesKey, Value: document}},
 	}}}, nil
 }
 

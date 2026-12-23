@@ -19,10 +19,12 @@ import (
 const (
 	reportSchemaVersion = 1
 	reportFilename      = "report.json"
+	reportScopeService  = "service"
 
 	reportStatusPending   = "pending"
 	reportStatusRunning   = "running"
 	reportStatusPassed    = "passed"
+	reportStatusPartial   = "partial"
 	reportStatusFailed    = "failed"
 	reportStatusSkipped   = "skipped"
 	reportStatusCancelled = "cancelled"
@@ -53,6 +55,7 @@ const (
 // is invocation order, then affected-service plan order; it never depends on
 // concurrent completion order.
 type Report struct {
+	Shard          *TestShard    `json:"shard,omitempty"`
 	SchemaVersion  int           `json:"schema_version"`
 	Command        string        `json:"command"`
 	CodeflyVersion string        `json:"codefly_version"`
@@ -300,6 +303,7 @@ func newCIReporter(plan *Plan, command, version string, now reportClock) (*Repor
 			Command:        strings.TrimSpace(command),
 			CodeflyVersion: strings.TrimSpace(version),
 			Plan:           clonePlan(plan),
+			Shard:          plan.shard,
 			Phases:         []string{},
 			Status:         reportStatusRunning,
 			StartedAt:      formatReportTime(startedAt),
@@ -311,6 +315,7 @@ func newCIReporter(plan *Plan, command, version string, now reportClock) (*Repor
 
 func clonePlan(plan *Plan) Plan {
 	cloned := *plan
+	cloned.workspaceServices = nil
 	cloned.ChangedFiles = cloneStrings(plan.ChangedFiles)
 	cloned.Services = make([]PlannedService, len(plan.Services))
 	for index, service := range plan.Services {
@@ -374,7 +379,7 @@ func (reporter *Reporter) registerTasks(ctx context.Context, workspace *resource
 		cacheIdentity := reporter.cacheBuilder.identity(ctx, options, &task.planned)
 		reporter.report.Tasks = append(reporter.report.Tasks, ReportTask{
 			ID:               id,
-			Scope:            "service",
+			Scope:            reportScopeService,
 			Resource:         task.planned.Service,
 			Phase:            phase,
 			Suite:            strings.TrimSpace(options.Suite),
@@ -595,6 +600,9 @@ func (reporter *Reporter) Finalize(runErr error) Report {
 	}
 	reporter.report.Summary = summarizeReportTasks(reporter.report.Tasks)
 	reporter.report.Status = reportStatusPassed
+	if reporter.report.Shard != nil {
+		reporter.report.Status = reportStatusPartial
+	}
 	if cancelled || reporter.report.Summary.Cancelled > 0 {
 		reporter.report.Status = reportStatusCancelled
 	} else if runErr != nil || reporter.report.Summary.Failed > 0 {
@@ -630,6 +638,10 @@ func cloneCIReport(report *Report) Report {
 	// A copy of the report, not a view of it: the reporter keeps writing the
 	// original, and the clone replaces every slice the original holds.
 	cloned := *report
+	if report.Shard != nil {
+		shard := *report.Shard
+		cloned.Shard = &shard
+	}
 	cloned.Plan = clonePlan(&report.Plan)
 	cloned.Phases = append([]string(nil), report.Phases...)
 	cloned.Tasks = make([]ReportTask, len(report.Tasks))
@@ -850,11 +862,11 @@ func (reporter *Reporter) attemptReuse(id string) bool {
 
 	decision := reuse.lookup(&identity, phase)
 	if decision.record == nil {
-		reporter.noteCacheDecision(id, decision.status, decision.reason)
+		reporter.noteCacheLookup(id, decision.status, decision.reason)
 		return false
 	}
 	if err := reuse.restore(decision.record); err != nil {
-		reporter.noteCacheDecision(id, cacheStatusMiss, err.Error())
+		reporter.noteCacheLookup(id, cacheStatusMiss, err.Error())
 		return false
 	}
 	record := decision.record
@@ -896,8 +908,8 @@ func (reporter *Reporter) publishResult(id string) {
 		return
 	}
 	if reason := reuse.publishBlockedReason(); reason != "" {
+		task.Cache.notePublicationFailure(reason)
 		reporter.mu.Unlock()
-		reporter.noteCacheDecision(id, "", reason)
 		return
 	}
 	if !reuseVerifiableOutputs(task.Phase) {
@@ -905,39 +917,38 @@ func (reporter *Reporter) publishResult(id string) {
 		return
 	}
 	if eligible, reason := task.Cache.reuseEligibility(); !eligible {
+		task.Cache.Status = cacheStatusIneligible
+		task.Cache.notePublicationFailure(reason)
 		reporter.mu.Unlock()
-		reporter.noteCacheDecision(id, cacheStatusIneligible, reason)
 		return
 	}
 	snapshot := *task
 	snapshot.Artifacts = cloneCIReportArtifacts(task.Artifacts)
 	reporter.mu.Unlock()
 
-	if err := reuse.publish(&snapshot); err != nil {
-		reporter.noteCacheDecision(id, "", "result was not published: "+err.Error())
-		return
-	}
+	err := reuse.publish(&snapshot)
 	reporter.mu.Lock()
 	defer reporter.mu.Unlock()
 	if task, found := reporter.task(id); found {
+		if err != nil {
+			task.Cache.notePublicationFailure("result was not published: " + err.Error())
+			return
+		}
 		task.Cache.Stored = true
 	}
 }
 
-// noteCacheDecision records what this run decided about the task's cache entry.
-// An empty status or reason leaves the recorded one in place, so publishing a
-// freshly executed result does not erase why its predecessor was not reusable.
-func (reporter *Reporter) noteCacheDecision(id, status, reason string) {
+func (cache *CacheIdentity) notePublicationFailure(reason string) {
+	cache.PublicationReason = reason
+	cache.StatusReason = reason
+}
+
+func (reporter *Reporter) noteCacheLookup(id, status, reason string) {
 	reporter.mu.Lock()
 	defer reporter.mu.Unlock()
-	task, ok := reporter.task(id)
-	if !ok {
-		return
-	}
-	if status != "" {
+	if task, ok := reporter.task(id); ok {
 		task.Cache.Status = status
-	}
-	if reason != "" {
+		task.Cache.LookupReason = reason
 		task.Cache.StatusReason = reason
 	}
 }

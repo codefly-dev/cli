@@ -1427,6 +1427,57 @@ the declaring service only, is never authored, and lasts for one run. Declaring
 it makes a service a reader of the document and nothing else: declaring
 `hop-routes` is still what makes a service the hop.
 
+### Try one local solution app
+
+Add both lines to the playground workspace's
+`configurations/local/edge.env` and restart the playground.
+
+```dotenv
+SOLUTION_APP=sample/viewer
+SOLUTION_APP_GRANTS=[{"organization":"acme","solution":"sample","app":"viewer","team":"staff","role":"user"}]
+```
+
+The operator can supply either or both keys through invocation-scoped
+workspace configuration overrides. Each key must have one public, nonblank
+literal value from the workspace root or an override. A module default cannot
+supply either key. The CLI rejects a lone key and permits the pair only in a
+native run of the `local` environment. Hosted runs, deployments and snapshots
+reject the pair even with the local profile. Remove both keys and restart to
+return to the ordinary page.
+
+Use an edge that declares both `edge` and `edge-routes` and enforces app
+grants. The CLI passes the JSON array unchanged in `edge/SOLUTION_APP_GRANTS`.
+Edge parses and validates it and checks the signed-in person's access using
+authority-core. Grants stay out of the generated routes and solution manifest.
+
+Restart the run after changing the selected app, its grants or the generated
+app actions. Incremental refresh rejects these changes even when the hop
+routes stay the same. The running edge keeps its startup policy until you
+stop it, so removing a grant takes effect only after restart.
+
+Selected routes carry `"appAccess":"team-grants/v1"`. Older strict edges
+reject this field even if they recognize `app`. The grant-aware edge
+rejects selected routes that lack this marker. Upgrade both together.
+
+The solution (`sample`) and each called module must be in `edge/MODULES`.
+Each called module must also be in `hop/MODULES`. Its `<MODULE>_CONNECT`
+in the edge group must reference the `http` listener of the single service
+declaring `hop-routes`, for example `${endpoint:authority/hop/http}`.
+Core loads the selected view and its approved calls from the solution root,
+including
+`solution.app-bindings.codefly.yaml`. The solution must declare
+`owner_aware: true` in its module contract. A call must appear in the solution
+contract binding's `calls.invoke`, resolve to the named audience and match
+one published unary Connect read. A configured binding key must match the
+binding ID. Scopes must equal the method's required read or list scopes.
+Optional permissions in `carries` contribute to the binding ceiling only.
+
+The edge uses the signed-in person's session and supplies either an empty
+request or the session's organization ID. The browser can choose only an
+action. An action without an approved call stays unavailable.
+
+### Local endpoint ports
+
 A local run's port for an endpoint starts from the one derived from the
 workspace, the service, the endpoint and the naming scope, and is claimed on
 this machine before the first mapping names it (`pkg/portclaims`, a locked

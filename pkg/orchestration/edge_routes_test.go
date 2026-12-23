@@ -16,7 +16,11 @@ import (
 // service declaring edge-routes, as the hop declares hop-routes.
 func edgeRouteWorkspace(t *testing.T, services []string, foreign []string) *resources.Workspace {
 	t.Helper()
-	workspace := rpcHopWorkspace(t, services, foreign)
+	return withBrowserEdge(t, rpcHopWorkspace(t, services, foreign))
+}
+
+func withBrowserEdge(t *testing.T, workspace *resources.Workspace) *resources.Workspace {
+	t.Helper()
 	for name, content := range map[string]string{
 		"modules/authority/module.codefly.yaml":                "name: authority\nservices:\n - name: hop\n - name: edge\n",
 		"modules/authority/services/edge/service.codefly.yaml": "name: edge\nversion: 0.0.0\nagent: {kind: runtime::service, name: go-grpc, version: 0.0.16, publisher: codefly.ai}\nworkspace-configuration-dependencies: [edge, edge-routes]\n",
