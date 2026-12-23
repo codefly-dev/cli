@@ -64,7 +64,7 @@ func NewSelectionSession(workspace, product, configurationIdentity string) (*Sel
 	if err != nil {
 		return nil, err
 	}
-	trust, _, err := LoadModuleTrust(workspace)
+	trust, names, err := loadModuleTrust(workspace)
 	if err != nil {
 		return nil, err
 	}
@@ -84,13 +84,11 @@ func NewSelectionSession(workspace, product, configurationIdentity string) (*Sel
 	}
 	packages := make(map[string]core.GitHubPackage)
 	for id, repository := range trust.Repositories {
-		owner, name, splitErr := splitGitHubRepository(repository)
+		pkg, splitErr := githubPackage(repository, names.prefixes[id])
 		if splitErr != nil {
 			return nil, splitErr
 		}
-		packages[id] = core.GitHubPackage{Owner: owner, RepositoryName: name, RepositoryURL: repository,
-			ArtifactAsset: "module.tar", MetadataAsset: core.PackageManifestFileName,
-			ProvenanceAsset: "provenance.json", SignatureAsset: "provenance.sig"}
+		packages[id] = pkg
 	}
 	root, err := filepath.Abs(product)
 	if err != nil {

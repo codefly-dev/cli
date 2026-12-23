@@ -847,3 +847,88 @@ workspaces:
 	require.Equal(t, "0.0.1", probe.Workspaces[0].Version)
 	require.Equal(t, "sub", probe.Workspaces[0].Workspace)
 }
+
+func sharedReleaseWorkspace(t *testing.T) (string, *pinnedfixture.Fixture) {
+	t.Helper()
+	t.Setenv(resources.CodeflyHomeEnv, t.TempDir())
+	f := pinnedfixture.New(t)
+	f.UseGitHub(t)
+	dir := t.TempDir()
+	pinnedfixture.AllowTempDirCleanup(t, dir)
+	doc := fmt.Sprintf(`name: shared
+layout: modules
+module-trust:
+  repositories:
+    codefly/billing: %[1]s
+    codefly/ledger: %[1]s
+  asset-prefixes:
+    codefly/billing: billing
+    codefly/ledger: entries
+  signers:
+    codefly/billing:
+      %[2]s: %[3]q
+    codefly/ledger:
+      %[2]s: %[3]q
+modules:
+  - name: billing
+    package: codefly/billing
+  - name: ledger
+    package: codefly/ledger
+`, pinnedfixture.RepositoryURL(), pinnedfixture.Signer, f.SignerKeyBase64())
+	path := filepath.Join(dir, resources.WorkspaceConfigurationName)
+	require.NoError(t, os.WriteFile(path, []byte(doc), 0o600))
+	return dir, f
+}
+
+func TestSharedReleaseAssets(t *testing.T) {
+	dir, f := sharedReleaseWorkspace(t)
+	f.AddPackage(t, "v0.1.0", "0.1.0", pinnedfixture.Commit, "codefly/billing", "billing-", "invoices")
+	f.AddPackage(t, "v0.1.0", "0.1.0", pinnedfixture.Commit, "codefly/ledger", "entries-", "transactions")
+	f.AddPrefixedRelease(t, "0.1.1", pinnedfixture.Commit, "unrelated")
+	for _, tc := range []struct{ name, content string }{{"billing", "invoices"}, {"ledger", "transactions"}} {
+		ref := &resources.ModuleReference{Name: tc.name, Source: pinnedfixture.Owner + "/" + pinnedfixture.RepoName, Version: "0.1.0"}
+		got, err := ResolvePinnedModule(t.Context(), dir, ref)
+		require.NoError(t, err)
+		require.Equal(t, "codefly/"+tc.name, got.Package)
+		require.Equal(t, pinnedfixture.Commit, got.Commit)
+		body, err := os.ReadFile(filepath.Join(got.Dir, "services", "frontend.txt"))
+		require.NoError(t, err)
+		require.Equal(t, tc.content, string(body))
+		ref.Version = ">=0.1.0"
+		latest, err := ResolvePinnedModule(t.Context(), dir, ref)
+		require.NoError(t, err)
+		require.Equal(t, got, latest)
+	}
+}
+
+func TestSharedReleaseSelection(t *testing.T) {
+	dir, _ := sharedReleaseWorkspace(t)
+	session, err := NewSelectionSession(dir, t.TempDir(), "shared")
+	require.NoError(t, err)
+	resolver := session.Engine.Resolver.(*corecomposition.GitHubResolver)
+	pkg := resolver.Packages["codefly/ledger"]
+	require.Equal(t, "entries-module.tar", pkg.ArtifactAsset)
+	require.Equal(t, "entries-module.package.codefly.yaml", pkg.MetadataAsset)
+	require.Equal(t, "entries-provenance.json", pkg.ProvenanceAsset)
+	require.Equal(t, "entries-provenance.sig", pkg.SignatureAsset)
+}
+
+func TestSharedReleaseRejectsWrongPackage(t *testing.T) {
+	dir, f := sharedReleaseWorkspace(t)
+	f.AddPackage(t, "v0.1.0", "0.1.0", pinnedfixture.Commit, "codefly/billing", "entries-", "wrong")
+	_, err := ResolvePinnedModule(t.Context(), dir, &resources.ModuleReference{Name: "ledger", Source: pinnedfixture.RepositoryURL(), Version: "0.1.0"})
+	require.ErrorIs(t, err, corecomposition.ErrPackageIdentity)
+}
+
+func TestSharedReleaseRejectsInvalidPrefixes(t *testing.T) {
+	dir, _ := sharedReleaseWorkspace(t)
+	path := filepath.Join(dir, resources.WorkspaceConfigurationName)
+	doc, err := os.ReadFile(path)
+	require.NoError(t, err)
+	for _, bad := range []string{"codefly/ledger: ../entries", "codefly/ledger: BILLING", "codefly/unknown: other", "codefly/ledger: ''"} {
+		updated := strings.Replace(string(doc), "codefly/ledger: entries", bad, 1)
+		require.NoError(t, os.WriteFile(path, []byte(updated), 0o600))
+		_, _, err := LoadModuleTrust(dir)
+		require.ErrorContains(t, err, "module-trust.asset-prefixes", bad)
+	}
+}

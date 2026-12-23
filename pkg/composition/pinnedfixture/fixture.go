@@ -82,7 +82,7 @@ func RepositoryURL() string {
 }
 
 // Fixture is a GitHub API + release-asset test double serving one
-// signed module-package release per registered version, replicating core's
+// or more signed module packages per registered version, replicating core's
 // composition_test.go httptest harness (fixtureResolver /
 // TestGitHubResolverFetchesAssetsAndPeeledCommit) against the exported
 // composition API this package builds on.
@@ -98,9 +98,8 @@ type Fixture struct {
 }
 
 type releaseAssets struct {
-	commit                                     string
-	archiveID, provenanceID, signatureID       int64
-	archiveSize, provenanceSize, signatureSize int
+	commit string
+	files  []assetPayload
 }
 
 func New(t *testing.T) *Fixture {
@@ -154,6 +153,13 @@ func (fixture *Fixture) AddPrefixedRelease(t *testing.T, version, commit, conten
 
 func (fixture *Fixture) addReleaseTagged(t *testing.T, tag, version, commit, content string) {
 	t.Helper()
+	delete(fixture.releases, tag)
+	fixture.AddPackage(t, tag, version, commit, PackageID, "", content)
+}
+
+// AddPackage appends a signed root package to a release using the given filename prefix.
+func (fixture *Fixture) AddPackage(t *testing.T, tag, version, commit, id, prefix, content string) {
+	t.Helper()
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "services"), 0o755))
 	manifest := fmt.Sprintf(`kind: %s
@@ -165,14 +171,14 @@ artifact-roots:
   - services
 contracts:
   composition: ">=1.0 <2.0"
-`, corecomposition.PackageKind, corecomposition.PackageSchema, PackageID, version)
+`, corecomposition.PackageKind, corecomposition.PackageSchema, id, version)
 	require.NoError(t, os.WriteFile(filepath.Join(root, corecomposition.PackageManifestFileName), []byte(manifest), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "services", "frontend.txt"), []byte(content), 0o600))
 
 	archive, digest, err := corecomposition.CanonicalArchive(root)
 	require.NoError(t, err)
 	provenance := &corecomposition.Provenance{
-		Schema: corecomposition.ProvenanceSchema, Package: PackageID, Version: version,
+		Schema: corecomposition.ProvenanceSchema, Package: id, Version: version,
 		Repository: RepositoryURL(), Ref: tag, Commit: commit,
 		ArtifactMediaType: corecomposition.ArtifactMediaType, ArtifactDigest: digest,
 		SignatureIdentity: Signer,
@@ -180,23 +186,20 @@ contracts:
 	provenanceData, err := json.Marshal(provenance)
 	require.NoError(t, err)
 	signature := ed25519.Sign(fixture.privateKey, provenanceData)
-	fixture.putRelease(tag, commit, archive, provenanceData, signature)
-}
-
-// putRelease (re)registers tag's assets under fresh IDs, so re-tagging a
-// release (a moved tag / re-signed provenance) serves distinct content from
-// whatever a prior resolution already cached.
-func (fixture *Fixture) putRelease(tag, commit string, archive, provenance, signature []byte) {
-	archiveID, provenanceID, signatureID := fixture.nextAssetID+1, fixture.nextAssetID+2, fixture.nextAssetID+3
-	fixture.nextAssetID += 3
-	fixture.assetsByID[archiveID] = archive
-	fixture.assetsByID[provenanceID] = provenance
-	fixture.assetsByID[signatureID] = signature
-	fixture.releases[tag] = releaseAssets{
-		commit:    commit,
-		archiveID: archiveID, provenanceID: provenanceID, signatureID: signatureID,
-		archiveSize: len(archive), provenanceSize: len(provenance), signatureSize: len(signature),
+	release := fixture.releases[tag]
+	if release.commit != "" {
+		require.Equal(t, release.commit, commit)
 	}
+	release.commit = commit
+	add := func(name string, data []byte) {
+		fixture.nextAssetID++
+		fixture.assetsByID[fixture.nextAssetID] = data
+		release.files = append(release.files, assetPayload{ID: fixture.nextAssetID, Name: prefix + name, Size: len(data)})
+	}
+	add("module.tar", archive)
+	add("provenance.json", provenanceData)
+	add("provenance.sig", signature)
+	fixture.releases[tag] = release
 }
 
 func (fixture *Fixture) SignerKeyBase64() string {
@@ -252,10 +255,12 @@ func (fixture *Fixture) handle(writer http.ResponseWriter, request *http.Request
 	case path == prefix+"/releases":
 		writer.Header().Set("Content-Type", "application/json")
 		entries := make([]releasePayload, 0, len(fixture.releases)+len(fixture.plainTags))
-		for tag := range fixture.releases {
-			entries = append(entries, releasePayload{TagName: tag, Assets: []assetPayload{
-				{Name: "module.tar"}, {Name: "provenance.json"}, {Name: "provenance.sig"},
-			}})
+		for tag, release := range fixture.releases {
+			entry := releasePayload{TagName: tag}
+			for _, file := range release.files {
+				entry.Assets = append(entry.Assets, assetPayload{Name: file.Name})
+			}
+			entries = append(entries, entry)
 		}
 		for _, tag := range fixture.plainTags {
 			entries = append(entries, releasePayload{TagName: tag, Assets: []assetPayload{}})
@@ -271,11 +276,7 @@ func (fixture *Fixture) handle(writer http.ResponseWriter, request *http.Request
 		writer.Header().Set("Content-Type", "application/json")
 		writeJSON(writer, releasePayload{
 			ID: 1, TagName: tag, Draft: false, Immutable: true,
-			Assets: []assetPayload{
-				{ID: assets.archiveID, Name: "module.tar", Size: assets.archiveSize},
-				{ID: assets.provenanceID, Name: "provenance.json", Size: assets.provenanceSize},
-				{ID: assets.signatureID, Name: "provenance.sig", Size: assets.signatureSize},
-			},
+			Assets: assets.files,
 		})
 	case strings.HasPrefix(path, prefix+"/git/ref/tags/"):
 		tag := strings.TrimPrefix(path, prefix+"/git/ref/tags/")

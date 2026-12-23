@@ -2583,6 +2583,26 @@ A repository is looked up by its `source`; when `module-trust.repositories`
 maps more than one package ID to the same repository, add `package: <id>` to
 that module's entry in `workspace.codefly.yaml` to disambiguate.
 
+When one GitHub release carries several signed root packages, give each
+package a distinct filename prefix under the same `module-trust` block.
+For example, add this mapping alongside `repositories` and `signers`.
+
+```yaml
+asset-prefixes:
+  codefly/billing: billing
+  codefly/ledger: entries
+```
+
+For `codefly/billing`, publish `billing-module.tar`, `billing-provenance.json` and
+`billing-provenance.sig`. Product selections also read
+`billing-module.package.codefly.yaml`. Use `entries-` for the second set.
+Keep the original filenames inside each archive. Each package needs its
+own matching provenance and a trusted signer. Prefixes start with a letter
+or digit and may contain ASCII letters, digits, underscores and hyphens.
+They must be unique within a repository, ignoring case. Omit a package's
+prefix to keep its existing filenames. A configured prefix always requires
+the named assets, including when resolving a version range.
+
 A workspace with no `module-trust` block cannot verify a pinned module at all,
 so `run` errors for every `source@version` reference instead of falling back
 to an unverified clone; `codefly doctor workspace` flags this ahead of time
